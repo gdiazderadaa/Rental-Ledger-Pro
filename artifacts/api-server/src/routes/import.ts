@@ -130,6 +130,23 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const month = checkInDate.getUTCMonth() + 1;
 
       try {
+        // Skip if already exists (same guest, dates and platform)
+        const existing = await db.select({ id: reservationsTable.id })
+          .from(reservationsTable)
+          .where(
+            and(
+              eq(reservationsTable.guestName, guestName),
+              eq(reservationsTable.checkIn, checkIn),
+              eq(reservationsTable.checkOut, checkOut),
+              eq(reservationsTable.platform, platform)
+            )
+          );
+
+        if (existing.length > 0) {
+          results.reservationsSkipped++;
+          continue;
+        }
+
         const [inserted] = await db.insert(reservationsTable).values({
           platform,
           guestName,
