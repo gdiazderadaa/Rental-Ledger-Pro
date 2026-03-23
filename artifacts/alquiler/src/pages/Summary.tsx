@@ -174,13 +174,18 @@ export default function Summary() {
                     const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-private/10", own: "bg-purple-100" };
                     const labels: Record<string, string> = { booking: "Booking", airbnb: "Airbnb", private: "Privado", own: "Visita Propia" };
                     const pct = summary.totalNet > 0 ? (stats.net / summary.totalNet * 100) : 0;
+                    const totalCount = Object.values(summary.byPlatform).reduce((s, p) => s + p.count, 0);
+                    const pctCount = totalCount > 0 ? (stats.count / totalCount * 100) : 0;
                     return (
                       <div key={platform} className="p-4 rounded-xl border bg-card hover:shadow-md transition-shadow">
                         <div className="flex justify-between items-center mb-3">
                           <span className={cn("px-3 py-1 rounded-lg text-sm font-bold uppercase tracking-wider", bgs[platform] || "bg-gray-100", colors[platform] || "text-gray-700")}>
                             {labels[platform] || platform.charAt(0).toUpperCase() + platform.slice(1)}
                           </span>
-                          <span className="text-sm text-muted-foreground font-medium">{stats.count} reservas</span>
+                          <span className="text-sm text-muted-foreground font-medium">
+                            {stats.count} reservas
+                            <span className="ml-1.5 text-xs font-normal opacity-70">({pctCount.toFixed(0)}%)</span>
+                          </span>
                         </div>
                         <div className="space-y-1 text-sm">
                           <div className="flex justify-between">
