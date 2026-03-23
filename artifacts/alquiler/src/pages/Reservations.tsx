@@ -7,7 +7,7 @@ import { useReservations, useCreateAppReservation, useUpdateAppReservation, useD
 import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle } from "lucide-react";
+import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, TrendingUp } from "lucide-react";
 import { Reservation } from "@workspace/api-client-react/src/generated/api.schemas";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
@@ -35,6 +35,89 @@ interface ImportResult {
 
 function beneficio(r: Reservation) {
   return r.netAmount - r.cleaningCost;
+}
+
+function platformLabel(platform: string) {
+  if (platform === "private") return "Privado";
+  if (platform === "own") return "Visita Propia";
+  return platform.charAt(0).toUpperCase() + platform.slice(1);
+}
+
+interface SectionTotals { bruto: number; iva: number; neto: number; limpieza: number; beneficio: number; }
+
+function ReservationsTable({
+  rows, onEdit, onDelete, totals, future,
+}: {
+  rows: Reservation[];
+  onEdit: (r: Reservation) => void;
+  onDelete: (id: number) => void;
+  totals: SectionTotals;
+  future?: boolean;
+}) {
+  return (
+    <>
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader className="bg-muted/30">
+            <TableRow>
+              <TableHead>Plataforma</TableHead>
+              <TableHead>Huésped</TableHead>
+              <TableHead>Fechas</TableHead>
+              <TableHead className="text-right">Bruto</TableHead>
+              <TableHead className="text-right text-destructive/80">IVA</TableHead>
+              <TableHead className="text-right">Neto</TableHead>
+              <TableHead className="text-right text-orange-600">Limpieza</TableHead>
+              <TableHead className="text-right font-bold">Beneficio</TableHead>
+              <TableHead className="text-right">Acciones</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.id} className={`group ${future ? "bg-blue-50/20 dark:bg-blue-950/10" : ""}`}>
+                <TableCell>
+                  <Badge variant={r.platform as any} className={r.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                    {platformLabel(r.platform)}
+                  </Badge>
+                </TableCell>
+                <TableCell className="font-medium">{r.guestName}</TableCell>
+                <TableCell>
+                  <div className="text-sm">{formatDate(r.checkIn)}</div>
+                  <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
+                  {new Date(r.checkIn).getFullYear() !== new Date(r.checkOut).getFullYear() && (
+                    <div className="text-xs text-violet-600 font-medium mt-0.5">
+                      {new Date(r.checkIn).getFullYear()} → {new Date(r.checkOut).getFullYear()}
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="text-right text-muted-foreground">{formatCurrency(r.grossAmount)}</TableCell>
+                <TableCell className="text-right text-destructive text-sm">
+                  {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
+                </TableCell>
+                <TableCell className="text-right">{formatCurrency(r.netAmount)}</TableCell>
+                <TableCell className="text-right text-orange-600 text-sm">
+                  {r.cleaningCost > 0 ? `-${formatCurrency(r.cleaningCost)}` : <span className="text-muted-foreground">—</span>}
+                </TableCell>
+                <TableCell className="text-right font-bold text-primary">{formatCurrency(beneficio(r))}</TableCell>
+                <TableCell className="text-right">
+                  <div className="flex justify-end gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <Button variant="ghost" size="icon" onClick={() => onEdit(r)}><Edit2 size={16} /></Button>
+                    <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => onDelete(r.id)}><Trash2 size={16} /></Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <div className="border-t bg-muted/20 px-4 py-2.5 flex flex-wrap gap-4 justify-end text-xs">
+        <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(totals.bruto)}</strong></span>
+        <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(totals.iva)}</strong></span>
+        <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(totals.neto)}</strong></span>
+        <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(totals.limpieza)}</strong></span>
+        <span className="text-muted-foreground">Beneficio: <strong className={`text-sm ${future ? "text-blue-600" : "text-primary"}`}>{formatCurrency(totals.beneficio)}</strong></span>
+      </div>
+    </>
+  );
 }
 
 export default function Reservations() {
@@ -143,11 +226,23 @@ export default function Reservations() {
     }
   };
 
-  const totalBruto = reservations?.reduce((s, r) => s + r.grossAmount, 0) ?? 0;
-  const totalIVA = reservations?.reduce((s, r) => s + r.platformFee, 0) ?? 0;
-  const totalNeto = reservations?.reduce((s, r) => s + r.netAmount, 0) ?? 0;
-  const totalLimpieza = reservations?.reduce((s, r) => s + r.cleaningCost, 0) ?? 0;
-  const totalBeneficio = reservations?.reduce((s, r) => s + beneficio(r), 0) ?? 0;
+  const today = new Date().toISOString().split("T")[0];
+  const pastRes = (reservations ?? []).filter(r => r.checkOut <= today);
+  const futureRes = (reservations ?? []).filter(r => r.checkOut > today);
+
+  function sectionTotals(rows: typeof pastRes) {
+    return {
+      bruto: rows.reduce((s, r) => s + r.grossAmount, 0),
+      iva: rows.reduce((s, r) => s + r.platformFee, 0),
+      neto: rows.reduce((s, r) => s + r.netAmount, 0),
+      limpieza: rows.reduce((s, r) => s + r.cleaningCost, 0),
+      beneficio: rows.reduce((s, r) => s + beneficio(r), 0),
+    };
+  }
+
+  const pastTotals = sectionTotals(pastRes);
+  const futureTotals = sectionTotals(futureRes);
+  const allTotals = sectionTotals(reservations ?? []);
 
   return (
     <Layout>
@@ -168,89 +263,72 @@ export default function Reservations() {
         </div>
       </div>
 
-      <Card className="shadow-sm border-border/60">
-        <CardContent className="p-0">
-          {isLoading ? (
-            <div className="p-8 text-center text-muted-foreground">Cargando reservas...</div>
-          ) : reservations?.length === 0 ? (
-            <div className="p-16 text-center flex flex-col items-center">
-              <div className="h-16 w-16 bg-muted rounded-full flex items-center justify-center mb-4">
-                <CalendarRange size={32} className="text-muted-foreground" />
-              </div>
-              <h3 className="text-xl font-bold">No hay reservas</h3>
-              <p className="text-muted-foreground mt-2 mb-6">No se encontraron reservas para el año {year}.</p>
-              <Button variant="outline" onClick={handleImportClick} className="gap-2">
-                <FileUp size={18} /> Importar desde Excel
-              </Button>
+      {isLoading ? (
+        <Card className="shadow-sm"><CardContent className="p-8 text-center text-muted-foreground">Cargando reservas...</CardContent></Card>
+      ) : (reservations ?? []).length === 0 ? (
+        <Card className="shadow-sm border-border/60">
+          <CardContent className="p-16 text-center flex flex-col items-center">
+            <div className="h-16 w-16 bg-muted rounded-full flex items-center justify-center mb-4">
+              <CalendarRange size={32} className="text-muted-foreground" />
             </div>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-              <Table>
-                <TableHeader className="bg-muted/30">
-                  <TableRow>
-                    <TableHead>Plataforma</TableHead>
-                    <TableHead>Huésped</TableHead>
-                    <TableHead>Fechas</TableHead>
-                    <TableHead className="text-right">Bruto</TableHead>
-                    <TableHead className="text-right text-destructive/80">IVA (24%)</TableHead>
-                    <TableHead className="text-right">Neto</TableHead>
-                    <TableHead className="text-right text-orange-600">Limpieza</TableHead>
-                    <TableHead className="text-right font-bold">Beneficio</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {reservations?.map((r) => (
-                    <TableRow key={r.id} className="group">
-                      <TableCell>
-                        <Badge variant={r.platform as any} className={r.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
-                          {r.platform === "private" ? "Privado" : r.platform === "own" ? "Visita Propia" : r.platform.charAt(0).toUpperCase() + r.platform.slice(1)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-medium">{r.guestName}</TableCell>
-                      <TableCell>
-                        <div className="text-sm">{formatDate(r.checkIn)}</div>
-                        <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
-                        {new Date(r.checkIn).getFullYear() !== new Date(r.checkOut).getFullYear() && (
-                          <div className="text-xs text-violet-600 font-medium mt-0.5">
-                            {new Date(r.checkIn).getFullYear()} → {new Date(r.checkOut).getFullYear()}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-right text-muted-foreground">{formatCurrency(r.grossAmount)}</TableCell>
-                      <TableCell className="text-right text-destructive text-sm">
-                        {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
-                      </TableCell>
-                      <TableCell className="text-right">{formatCurrency(r.netAmount)}</TableCell>
-                      <TableCell className="text-right text-orange-600 text-sm">
-                        {r.cleaningCost > 0 ? `-${formatCurrency(r.cleaningCost)}` : <span className="text-muted-foreground">—</span>}
-                      </TableCell>
-                      <TableCell className="text-right font-bold text-primary">{formatCurrency(beneficio(r))}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                          <Button variant="ghost" size="icon" onClick={() => openEdit(r)}><Edit2 size={16} /></Button>
-                          <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleDelete(r.id)}><Trash2 size={16} /></Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            <h3 className="text-xl font-bold">No hay reservas</h3>
+            <p className="text-muted-foreground mt-2 mb-6">No se encontraron reservas para el año {year}.</p>
+            <Button variant="outline" onClick={handleImportClick} className="gap-2">
+              <FileUp size={18} /> Importar desde Excel
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-6">
+          {/* Past reservations */}
+          {pastRes.length > 0 && (
+            <Card className="shadow-sm border-border/60">
+              <div className="flex items-center gap-2 px-5 py-3 border-b bg-muted/20">
+                <History size={16} className="text-muted-foreground" />
+                <span className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">Estancias completadas</span>
+                <span className="ml-auto text-xs text-muted-foreground">{pastRes.length} reserva{pastRes.length !== 1 ? "s" : ""}</span>
               </div>
-
-              {/* Totals footer */}
-              <div className="border-t bg-muted/20 px-4 py-3 flex flex-wrap gap-6 justify-end text-sm">
-                <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(totalBruto)}</strong></span>
-                <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(totalIVA)}</strong></span>
-                <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(totalNeto)}</strong></span>
-                <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(totalLimpieza)}</strong></span>
-                <span className="text-muted-foreground">Beneficio: <strong className="text-primary text-base">{formatCurrency(totalBeneficio)}</strong></span>
-              </div>
-            </>
+              <CardContent className="p-0">
+                <ReservationsTable rows={pastRes} onEdit={openEdit} onDelete={handleDelete} totals={pastTotals} />
+              </CardContent>
+            </Card>
           )}
-        </CardContent>
-      </Card>
+
+          {/* Future reservations */}
+          {futureRes.length > 0 && (
+            <Card className="shadow-sm border-border/60">
+              <div className="flex items-center gap-2 px-5 py-3 border-b bg-blue-50/60 dark:bg-blue-950/20">
+                <CalendarClock size={16} className="text-blue-600" />
+                <span className="font-semibold text-sm text-blue-700 dark:text-blue-400 uppercase tracking-wide">Próximas estancias</span>
+                <span className="ml-auto text-xs text-muted-foreground">{futureRes.length} reserva{futureRes.length !== 1 ? "s" : ""}</span>
+              </div>
+              <CardContent className="p-0">
+                <ReservationsTable rows={futureRes} onEdit={openEdit} onDelete={handleDelete} totals={futureTotals} future />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Annual projection totals */}
+          {pastRes.length > 0 && futureRes.length > 0 && (
+            <Card className="shadow-sm border-primary/20 bg-primary/5">
+              <div className="flex items-center gap-2 px-5 py-3 border-b border-primary/10">
+                <TrendingUp size={16} className="text-primary" />
+                <span className="font-semibold text-sm text-primary uppercase tracking-wide">Proyección anual {year}</span>
+                <span className="ml-auto text-xs text-muted-foreground">{(reservations ?? []).length} reservas totales</span>
+              </div>
+              <CardContent className="px-5 py-4">
+                <div className="flex flex-wrap gap-6 text-sm">
+                  <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(allTotals.bruto)}</strong></span>
+                  <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(allTotals.iva)}</strong></span>
+                  <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(allTotals.neto)}</strong></span>
+                  <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(allTotals.limpieza)}</strong></span>
+                  <span className="text-muted-foreground">Beneficio: <strong className="text-primary text-base">{formatCurrency(allTotals.beneficio)}</strong></span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
       {/* New/Edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} title={editingId ? "Editar Reserva" : "Nueva Reserva"}>
