@@ -119,13 +119,13 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
 
       const checkIn = excelDateToISO(checkInSerial);
       const checkOut = excelDateToISO(checkOutSerial);
+      const nights = Math.max(1, Math.round((checkOutSerial - checkInSerial)));
       const grossAmount = typeof row[colIdx.price] === "number" ? (row[colIdx.price] as number) : 0;
       const rawFee = typeof row[colIdx.fee] === "number" ? (row[colIdx.fee] as number) : 0;
       const platformFee = platform === "private" ? 0 : rawFee;
       const netAmount = grossAmount - platformFee;
-      const cleaningCost = typeof row[colIdx.cleaning] === "number" ? (row[colIdx.cleaning] as number) : 0;
-
-      const nights = Math.max(1, Math.round((checkOutSerial - checkInSerial)));
+      const rawCleaning = typeof row[colIdx.cleaning] === "number" ? (row[colIdx.cleaning] as number) : 0;
+      const cleaningCost = rawCleaning > 0 ? rawCleaning : (nights < 15 ? 55 : 75);
       const checkInDate = new Date(checkIn);
       const year = checkInDate.getUTCFullYear();
       const month = checkInDate.getUTCMonth() + 1;
