@@ -464,20 +464,24 @@ export default function Cleanings() {
       <Dialog open={pricingOpen} onOpenChange={setPricingOpen} title="Histórico de tarifas">
         <div className="space-y-4">
           <p className="text-xs text-muted-foreground">
-            Cada tarifa aplica desde su fecha de vigencia hasta la siguiente. Puedes añadir un cambio a mitad de año.
+            Solo necesitas indicar la fecha de inicio. La fecha de fin se calcula automáticamente al añadir el siguiente período.
           </p>
 
           {pricingLoading ? (
             <div className="py-6 text-center text-sm text-muted-foreground">Cargando...</div>
           ) : (
             <div className="space-y-2">
-              {/* Header */}
-              <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 px-3 py-1.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider bg-muted/40 rounded-lg">
-                <span>Desde</span><span>Corta</span><span>Larga</span><span className="text-right">Umbral</span>
-              </div>
-
               <div className="space-y-1">
-                {pricingList.map((c, i) => (
+                {pricingList.map((c, i) => {
+                  const nextPeriod = pricingList[i + 1];
+                  const isLast = i === pricingList.length - 1;
+                  const endLabel = isLast ? "presente" : (() => {
+                    const d = new Date(nextPeriod.effectiveFrom + "T00:00:00Z");
+                    d.setUTCDate(d.getUTCDate() - 1);
+                    return formatDate(d.toISOString().split("T")[0]);
+                  })();
+
+                  return (
                   <div key={c.id} className="rounded-lg border border-border/60 overflow-hidden">
                     {editingPricingId === c.id ? (
                       <div className="px-3 py-3 space-y-3 bg-muted/20">
@@ -512,23 +516,30 @@ export default function Cleanings() {
                         </div>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 px-3 py-2.5 items-center group">
-                        <div>
+                      <div className="px-3 py-2.5 group">
+                        {/* Date range */}
+                        <div className="flex items-center gap-1.5 mb-1.5">
                           <span className="text-sm font-medium">{formatDate(c.effectiveFrom)}</span>
-                          {i === pricingList.length - 1 && <span className="ml-2 text-[9px] bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400 px-1.5 py-0.5 rounded font-medium">Actual</span>}
+                          <span className="text-muted-foreground text-xs">→</span>
+                          <span className={`text-sm ${isLast ? "text-green-600 dark:text-green-400 font-medium" : "text-muted-foreground"}`}>{endLabel}</span>
+                          {isLast && <span className="text-[9px] bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400 px-1.5 py-0.5 rounded font-medium">Actual</span>}
                         </div>
-                        <span className="text-sm">{formatCurrency(c.shortStayCost)}</span>
-                        <span className="text-sm">{formatCurrency(c.longStayCost)}</span>
-                        <div className="flex items-center gap-1 justify-end">
-                          <span className="text-xs text-muted-foreground mr-1">{c.nightsThreshold}n</span>
-                          <Button variant="ghost" size="icon" className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => startEditPricing(c)}><Edit2 size={12} /></Button>
-                          <Button variant="ghost" size="icon" className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-destructive hover:bg-destructive/10 disabled:opacity-20"
-                            disabled={pricingList.length <= 1} onClick={() => deletePricing(c.id)}><Trash2 size={12} /></Button>
+                        {/* Prices + actions */}
+                        <div className="flex items-center gap-4">
+                          <span className="text-xs text-muted-foreground">Corta <strong className="text-foreground">{formatCurrency(c.shortStayCost)}</strong></span>
+                          <span className="text-xs text-muted-foreground">Larga <strong className="text-foreground">{formatCurrency(c.longStayCost)}</strong></span>
+                          <span className="text-xs text-muted-foreground">Umbral {c.nightsThreshold}n</span>
+                          <div className="ml-auto flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => startEditPricing(c)}><Edit2 size={12} /></Button>
+                            <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive hover:bg-destructive/10 disabled:opacity-20"
+                              disabled={pricingList.length <= 1} onClick={() => deletePricing(c.id)}><Trash2 size={12} /></Button>
+                          </div>
                         </div>
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
 
                 {/* Add new period */}
                 {editingPricingId === "new" ? (
