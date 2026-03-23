@@ -279,42 +279,44 @@ export default function Forecast() {
           {runway && (
             <div className="animate-in fade-in slide-in-from-right-8 duration-500 space-y-4">
               {/* Resumen */}
-              <Card className={cn("border-2 shadow-xl overflow-hidden", runway.runsOutAt ? "border-destructive/50" : "border-emerald-500/50")}>
-                <div className={cn("p-5 text-white text-center", runway.runsOutAt ? "bg-gradient-to-b from-destructive to-red-600" : "bg-gradient-to-b from-emerald-500 to-emerald-600")}>
-                  <div className="mx-auto w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mb-3 backdrop-blur-sm">
-                    {runway.runsOutAt ? <AlertTriangle size={28} /> : <ShieldCheck size={28} />}
-                  </div>
-                  {runway.runsOutAt ? (
-                    <>
-                      <p className="text-sm font-medium opacity-80 mb-1">Los fondos se agotan en</p>
-                      <div className="text-3xl font-extrabold">{runway.runsOutAt.label}</div>
-                      <p className="text-sm mt-2 opacity-80">{runway.sustainableMonths} {runway.sustainableMonths === 1 ? "mes" : "meses"} disponibles</p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-sm font-medium opacity-80 mb-1">Fondos disponibles durante</p>
-                      <div className="text-3xl font-extrabold">+{runway.sustainableMonths} meses</div>
-                      <p className="text-sm mt-2 opacity-80">Con las reservas actuales registradas</p>
-                    </>
-                  )}
-                </div>
-                <div className="bg-background px-5 py-3 grid grid-cols-3 gap-3 text-center text-sm border-t divide-x divide-border/50">
-                  <div>
-                    <p className="text-muted-foreground text-xs">Saldo inicial</p>
-                    <p className="font-bold">{formatCurrency(runway.currentBankBalance)}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground text-xs">Bote pendiente</p>
-                    <p className="font-bold text-orange-600">-{formatCurrency(runway.pendingBote)}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground text-xs">Tras bote</p>
-                    <p className={cn("font-bold", runway.balanceAfterBote >= 0 ? "text-emerald-600" : "text-destructive")}>
-                      {formatCurrency(runway.balanceAfterBote)}
-                    </p>
-                  </div>
-                </div>
-              </Card>
+              {(() => {
+                const finalMonth = runway.months[runway.months.length - 1];
+                const finalBalance = finalMonth?.runningBalance ?? 0;
+                const finalOk = finalBalance >= 0;
+                const negativeMonths = runway.months.filter(m => !m.hasFunds);
+                return (
+                  <Card className={cn("border-2 shadow-xl overflow-hidden", finalOk ? "border-emerald-500/50" : "border-destructive/50")}>
+                    <div className={cn("p-5 text-white text-center", finalOk ? "bg-gradient-to-b from-emerald-500 to-emerald-600" : "bg-gradient-to-b from-destructive to-red-600")}>
+                      <div className="mx-auto w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mb-3 backdrop-blur-sm">
+                        {finalOk ? <ShieldCheck size={28} /> : <AlertTriangle size={28} />}
+                      </div>
+                      <p className="text-sm font-medium opacity-80 mb-1">Saldo previsto a fin de año ({finalMonth?.label})</p>
+                      <div className="text-4xl font-extrabold">{formatCurrency(finalBalance)}</div>
+                      {negativeMonths.length > 0 && (
+                        <p className="text-sm mt-2 opacity-90 bg-black/20 rounded-lg px-3 py-1 inline-block">
+                          ⚠️ {negativeMonths.length} {negativeMonths.length === 1 ? "mes en negativo" : "meses en negativo"}: {negativeMonths.map(m => m.label).join(", ")}
+                        </p>
+                      )}
+                    </div>
+                    <div className="bg-background px-5 py-3 grid grid-cols-3 gap-3 text-center text-sm border-t divide-x divide-border/50">
+                      <div>
+                        <p className="text-muted-foreground text-xs">Saldo inicial</p>
+                        <p className="font-bold">{formatCurrency(runway.currentBankBalance)}</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground text-xs">Bote pendiente</p>
+                        <p className="font-bold text-orange-600">-{formatCurrency(runway.pendingBote)}</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground text-xs">Tras bote</p>
+                        <p className={cn("font-bold", runway.balanceAfterBote >= 0 ? "text-emerald-600" : "text-destructive")}>
+                          {formatCurrency(runway.balanceAfterBote)}
+                        </p>
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })()}
 
               {/* Tabla mes a mes */}
               <Card className="shadow-lg border-border/50 overflow-hidden">

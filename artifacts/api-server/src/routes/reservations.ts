@@ -303,7 +303,12 @@ router.post("/runway-forecast", async (req, res) => {
   const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
   let firstNegativeIdx = -1;
 
-  for (let i = 0; i < 24; i++) {
+  // Always show from current month through December of the current year
+  const endMonth = 12;
+  const endYear = currentYear;
+  const totalMonths = (endYear - now.getFullYear()) * 12 + (endMonth - now.getMonth());
+
+  for (let i = 0; i < totalMonths; i++) {
     const date = new Date(now.getFullYear(), now.getMonth() + i, 1);
     const year = date.getFullYear();
     const month = date.getMonth() + 1;
@@ -337,9 +342,6 @@ router.post("/runway-forecast", async (req, res) => {
       hasFunds,
       reservationCount: monthRes.length,
     });
-
-    // Stop 2 months after going negative (to show the trend)
-    if (firstNegativeIdx !== -1 && i >= firstNegativeIdx + 1) break;
   }
 
   const sustainableMonths = firstNegativeIdx === -1 ? months.length : firstNegativeIdx;
