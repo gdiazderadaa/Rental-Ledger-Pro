@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { backfillMissingCleanings } from "./lib/backfill";
+import { seedDefaultPricing } from "./lib/pricing";
 
 const rawPort = process.env["PORT"];
 
@@ -23,5 +24,5 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
-  backfillMissingCleanings();
+  seedDefaultPricing().then(() => backfillMissingCleanings());
 });

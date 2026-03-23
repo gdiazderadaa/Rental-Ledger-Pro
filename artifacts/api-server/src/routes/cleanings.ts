@@ -2,10 +2,7 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { cleaningsTable, insertCleaningSchema, withdrawalsTable, insertWithdrawalSchema, reservationsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
-
-const CLEANING_COST_SHORT = 55;
-const CLEANING_COST_LONG = 75;
-const LONG_STAY_THRESHOLD = 15;
+import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
 
@@ -188,10 +185,10 @@ router.post("/cleanings/backfill", async (_req, res) => {
     if (existing.length > 0) continue;
 
     const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
-    const cost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
     const dateObj = new Date(r.checkOut);
     const year = dateObj.getFullYear();
     const month = dateObj.getMonth() + 1;
+    const cost = await getCleaningCostFromDB(nights, year);
 
     await db.insert(cleaningsTable).values({
       date: r.checkOut,

@@ -3,15 +3,9 @@ import { db } from "@workspace/db";
 import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable } from "@workspace/db";
 import { eq, and, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
-
-const LONG_STAY_THRESHOLD = 15;
-
-function getCleaningCost(nights: number, year: number): number {
-  if (year >= 2026) return nights < LONG_STAY_THRESHOLD ? 55 : 75;
-  return nights < LONG_STAY_THRESHOLD ? 50 : 70;
-}
 
 function calcNights(checkIn: string, checkOut: string): number {
   const msPerDay = 1000 * 60 * 60 * 24;
@@ -49,7 +43,7 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
   const dateObj = new Date(checkOut);
   const year = dateObj.getFullYear();
   const month = dateObj.getMonth() + 1;
-  const cost = getCleaningCost(nights, year);
+  const cost = await getCleaningCostFromDB(nights, year);
 
   await db.insert(cleaningsTable).values({
     date: checkOut,

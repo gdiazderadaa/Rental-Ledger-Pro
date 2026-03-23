@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, CalendarDays, Sparkles, Wallet, Menu, X } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Sparkles, Wallet, Menu, X, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -8,6 +8,7 @@ const navItems = [
   { href: "/reservations", label: "Reservas", icon: CalendarDays },
   { href: "/cleanings", label: "Limpiezas", icon: Sparkles },
   { href: "/forecast", label: "Previsión Saldo", icon: Wallet },
+  { href: "/settings", label: "Configuración", icon: Settings2 },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
