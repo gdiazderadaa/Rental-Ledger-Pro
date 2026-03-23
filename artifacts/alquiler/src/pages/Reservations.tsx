@@ -99,7 +99,7 @@ function ReservationsTable({
                 </TableCell>
                 <TableCell className="text-right font-bold text-primary">{formatCurrency(beneficio(r))}</TableCell>
                 <TableCell className="text-right">
-                  <div className="flex justify-end gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <div className="flex justify-end gap-1">
                     <Button variant="ghost" size="icon" onClick={() => onEdit(r)}><Edit2 size={16} /></Button>
                     <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => onDelete(r.id)}><Trash2 size={16} /></Button>
                   </div>
