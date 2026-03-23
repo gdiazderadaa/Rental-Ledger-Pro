@@ -80,15 +80,6 @@ export default function Cleanings() {
 
   useEffect(() => { loadWithdrawals(); }, []);
 
-  // Si el año actual no tiene limpiezas, cambiar automáticamente al año anterior
-  const [hasAutoSwitchedYear, setHasAutoSwitchedYear] = useState(false);
-  useEffect(() => {
-    if (!cleaningsLoading && cleanings?.length === 0 && !hasAutoSwitchedYear) {
-      setHasAutoSwitchedYear(true);
-      setYear(y => y - 1);
-    }
-  }, [cleanings, cleaningsLoading, hasAutoSwitchedYear]);
-
   const [cleaningDialogOpen, setCleaningDialogOpen] = useState(false);
   const [editingCleaningId, setEditingCleaningId] = useState<number | null>(null);
   const [withdrawalDialogOpen, setWithdrawalDialogOpen] = useState(false);

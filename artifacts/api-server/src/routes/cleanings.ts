@@ -3,6 +3,10 @@ import { db } from "@workspace/db";
 import { cleaningsTable, insertCleaningSchema, withdrawalsTable, insertWithdrawalSchema, reservationsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 
+const CLEANING_COST_SHORT = 55;
+const CLEANING_COST_LONG = 75;
+const LONG_STAY_THRESHOLD = 15;
+
 const router: IRouter = Router();
 
 function mapCleaning(c: typeof cleaningsTable.$inferSelect) {
@@ -168,6 +172,38 @@ router.delete("/withdrawals/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   await db.delete(withdrawalsTable).where(eq(withdrawalsTable.id, id));
   res.status(204).send();
+});
+
+router.post("/cleanings/backfill", async (_req, res) => {
+  const today = new Date().toISOString().split("T")[0];
+  const allReservations = await db.select().from(reservationsTable);
+  let created = 0;
+
+  for (const r of allReservations) {
+    if (r.checkOut >= today) continue;
+
+    const existing = await db.select({ id: cleaningsTable.id })
+      .from(cleaningsTable)
+      .where(eq(cleaningsTable.reservationId, r.id));
+    if (existing.length > 0) continue;
+
+    const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
+    const cost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+    const dateObj = new Date(r.checkOut);
+    const year = dateObj.getFullYear();
+    const month = dateObj.getMonth() + 1;
+
+    await db.insert(cleaningsTable).values({
+      date: r.checkOut,
+      cost: cost.toString(),
+      reservationId: r.id,
+      year,
+      month,
+    });
+    created++;
+  }
+
+  res.json({ created, message: `Backfill completado: ${created} limpiezas creadas` });
 });
 
 export default router;
