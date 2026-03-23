@@ -3,9 +3,14 @@ import multer from "multer";
 import XLSX from "xlsx";
 import { db } from "@workspace/db";
 import { reservationsTable, cleaningsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const router: IRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
+
+const CLEANING_COST_SHORT = 55;
+const CLEANING_COST_LONG = 75;
+const LONG_STAY_THRESHOLD = 15;
 
 function excelDateToISO(serial: number): string {
   const utcDays = serial - 25569;
@@ -23,6 +28,30 @@ function normalizePlatform(raw: string): "booking" | "airbnb" | "private" | null
   if (s === "airbnb") return "airbnb";
   if (s === "privado" || s === "private") return "private";
   return null;
+}
+
+async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
+  const today = new Date().toISOString().split("T")[0];
+  if (checkOut > today) return;
+
+  const existing = await db.select({ id: cleaningsTable.id })
+    .from(cleaningsTable)
+    .where(eq(cleaningsTable.reservationId, reservationId));
+  if (existing.length > 0) return;
+
+  const cost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+  const dateObj = new Date(checkOut);
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth() + 1;
+
+  await db.insert(cleaningsTable).values({
+    date: checkOut,
+    cost: cost.toString(),
+    reservationId,
+    year,
+    month,
+    paid: false,
+  });
 }
 
 router.post("/import/excel", upload.single("file"), async (req, res) => {
@@ -101,7 +130,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const month = checkInDate.getUTCMonth() + 1;
 
       try {
-        await db.insert(reservationsTable).values({
+        const [inserted] = await db.insert(reservationsTable).values({
           platform,
           guestName,
           checkIn,
@@ -113,7 +142,9 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
           cleaningCost: cleaningCost.toString(),
           year,
           month,
-        });
+        }).returning();
+
+        await autoCreateCleaning(inserted.id, inserted.checkOut, inserted.nights);
         results.reservationsImported++;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
