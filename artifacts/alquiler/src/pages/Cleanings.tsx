@@ -74,28 +74,6 @@ interface Withdrawal {
   createdAt: string;
 }
 
-function useWithdrawals(year?: number) {
-  const [data, setData] = useState<Withdrawal[] | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
-
-  const load = async () => {
-    try {
-      setIsLoading(true);
-      const url = year ? `/api/withdrawals?year=${year}` : `/api/withdrawals`;
-      const res = await fetch(url);
-      setData(await res.json());
-    } catch (e) {
-      setError(e as Error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useState(() => { load(); });
-
-  return { data, isLoading, error, refetch: load };
-}
 
 export default function Cleanings() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -111,13 +89,13 @@ export default function Cleanings() {
 
   const loadWithdrawals = async () => {
     try {
-      const res = await fetch("/api/withdrawals");
+      const res = await fetch(`/api/withdrawals?year=${year}`);
       setWithdrawals(await res.json());
     } catch { /* ignore */ }
     setWithdrawalsLoading(false);
   };
 
-  useEffect(() => { loadWithdrawals(); }, []);
+  useEffect(() => { loadWithdrawals(); }, [year]);
 
   // Pricing config modal
   const [pricingOpen, setPricingOpen] = useState(false);
