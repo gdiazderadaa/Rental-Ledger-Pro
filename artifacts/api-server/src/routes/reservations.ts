@@ -269,11 +269,14 @@ router.post("/runway-forecast", async (req, res) => {
 
   const { currentBankBalance, monthlyExpenses } = parsed.data;
   const today = new Date().toISOString().split("T")[0];
+  const currentYear = new Date().getFullYear();
 
-  // Current pending bote (all accumulated cleanings minus all withdrawals)
-  const allCleanings = await db.select().from(cleaningsTable);
+  // Bote pendiente: solo limpiezas del año en curso menos todas las retiradas
+  // (igual que la previsión mensual)
+  const yearCleaningsForRunway = await db.select().from(cleaningsTable)
+    .where(eq(cleaningsTable.year, currentYear));
   const allWithdrawals = await db.select().from(withdrawalsTable);
-  const currentPot = allCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const currentPot = yearCleaningsForRunway.reduce((s, c) => s + parseFloat(c.cost), 0);
   const totalWithdrawn = allWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingBote = Math.max(0, currentPot - totalWithdrawn);
 
