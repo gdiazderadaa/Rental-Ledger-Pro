@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { cleaningsTable, insertCleaningSchema } from "@workspace/db";
+import { cleaningsTable, insertCleaningSchema, withdrawalsTable, insertWithdrawalSchema } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 
 const router: IRouter = Router();
@@ -20,6 +20,20 @@ function mapCleaning(c: typeof cleaningsTable.$inferSelect) {
     createdAt: c.createdAt,
   };
 }
+
+function mapWithdrawal(w: typeof withdrawalsTable.$inferSelect) {
+  return {
+    id: w.id,
+    date: w.date,
+    amount: parseFloat(w.amount),
+    notes: w.notes,
+    year: w.year,
+    month: w.month,
+    createdAt: w.createdAt?.toISOString() ?? "",
+  };
+}
+
+// ─── Cleanings ────────────────────────────────────────────────────────────────
 
 router.get("/cleanings", async (req, res) => {
   const year = req.query.year ? parseInt(req.query.year as string) : undefined;
@@ -94,17 +108,52 @@ router.delete("/cleanings/:id", async (req, res) => {
 
 router.post("/cleanings/:id/pay", async (req, res) => {
   const id = parseInt(req.params.id);
+  const [row] = await db.update(cleaningsTable).set({ paid: true, paidAt: new Date() })
+    .where(eq(cleaningsTable.id, id)).returning();
+  if (!row) { res.status(404).json({ error: "Cleaning not found" }); return; }
+  res.json(mapCleaning(row));
+});
 
-  const [row] = await db.update(cleaningsTable).set({
-    paid: true,
-    paidAt: new Date(),
-  }).where(eq(cleaningsTable.id, id)).returning();
+// ─── Withdrawals ──────────────────────────────────────────────────────────────
 
-  if (!row) {
-    res.status(404).json({ error: "Cleaning not found" });
+router.get("/withdrawals", async (req, res) => {
+  const year = req.query.year ? parseInt(req.query.year as string) : undefined;
+  let conditions = [];
+  if (year !== undefined) conditions.push(eq(withdrawalsTable.year, year));
+
+  const rows = await db.select().from(withdrawalsTable)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(withdrawalsTable.date);
+
+  res.json(rows.map(mapWithdrawal));
+});
+
+router.post("/withdrawals", async (req, res) => {
+  const parsed = insertWithdrawalSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid data", details: parsed.error.issues });
     return;
   }
-  res.json(mapCleaning(row));
+
+  const data = parsed.data;
+  const dateObj = new Date(data.date);
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth() + 1;
+
+  const [row] = await db.insert(withdrawalsTable).values({
+    ...data,
+    amount: data.amount.toString(),
+    year,
+    month,
+  }).returning();
+
+  res.status(201).json(mapWithdrawal(row));
+});
+
+router.delete("/withdrawals/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  await db.delete(withdrawalsTable).where(eq(withdrawalsTable.id, id));
+  res.status(204).send();
 });
 
 export default router;

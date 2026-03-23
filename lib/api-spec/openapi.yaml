@@ -277,6 +277,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/YearSummary"
 
+  /withdrawals:
+    get:
+      operationId: listWithdrawals
+      tags: [cleanings]
+      summary: List cleaning withdrawals
+      parameters:
+        - name: year
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of withdrawals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Withdrawal"
+    post:
+      operationId: createWithdrawal
+      tags: [cleanings]
+      summary: Create a withdrawal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWithdrawalRequest"
+      responses:
+        "201":
+          description: Withdrawal created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Withdrawal"
+
+  /withdrawals/{id}:
+    delete:
+      operationId: deleteWithdrawal
+      tags: [cleanings]
+      summary: Delete a withdrawal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
   /balance-forecast:
     post:
       operationId: getBalanceForecast
@@ -537,6 +590,48 @@ components:
         - net
         - cleaningCosts
         - reservationCount
+
+    Withdrawal:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        amount:
+          type: number
+        notes:
+          type: string
+          nullable: true
+        year:
+          type: integer
+        month:
+          type: integer
+        createdAt:
+          type: string
+      required:
+        - id
+        - date
+        - amount
+        - year
+        - month
+        - createdAt
+
+    CreateWithdrawalRequest:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        amount:
+          type: number
+        notes:
+          type: string
+          nullable: true
+      required:
+        - date
+        - amount
 
     BalanceForecastRequest:
       type: object

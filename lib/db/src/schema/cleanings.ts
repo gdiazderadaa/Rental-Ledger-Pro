@@ -33,3 +33,27 @@ export const insertCleaningSchema = createInsertSchema(cleaningsTable).omit({
 
 export type InsertCleaning = z.infer<typeof insertCleaningSchema>;
 export type Cleaning = typeof cleaningsTable.$inferSelect;
+
+export const withdrawalsTable = pgTable("withdrawals", {
+  id: serial("id").primaryKey(),
+  date: date("date").notNull(),
+  amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
+  notes: text("notes"),
+  year: integer("year").notNull(),
+  month: integer("month").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertWithdrawalSchema = createInsertSchema(withdrawalsTable).omit({
+  id: true,
+  createdAt: true,
+  year: true,
+  month: true,
+}).extend({
+  date: z.string(),
+  amount: z.coerce.number().min(0.01),
+  notes: z.string().nullable().optional(),
+});
+
+export type InsertWithdrawal = z.infer<typeof insertWithdrawalSchema>;
+export type Withdrawal = typeof withdrawalsTable.$inferSelect;

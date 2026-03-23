@@ -1,10 +1,14 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { reservationsTable, insertReservationSchema } from "@workspace/db";
+import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { z } from "zod";
 
 const router: IRouter = Router();
+
+const CLEANING_COST_SHORT = 55;
+const CLEANING_COST_LONG = 75;
+const LONG_STAY_THRESHOLD = 15;
 
 function calcNights(checkIn: string, checkOut: string): number {
   const msPerDay = 1000 * 60 * 60 * 24;
@@ -28,6 +32,30 @@ function mapReservation(r: typeof reservationsTable.$inferSelect) {
     month: r.month,
     createdAt: r.createdAt,
   };
+}
+
+async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
+  const today = new Date().toISOString().split("T")[0];
+  if (checkOut > today) return;
+
+  const existing = await db.select({ id: cleaningsTable.id })
+    .from(cleaningsTable)
+    .where(eq(cleaningsTable.reservationId, reservationId));
+  if (existing.length > 0) return;
+
+  const cost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+  const dateObj = new Date(checkOut);
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth() + 1;
+
+  await db.insert(cleaningsTable).values({
+    date: checkOut,
+    cost: cost.toString(),
+    reservationId,
+    year,
+    month,
+    paid: false,
+  });
 }
 
 router.get("/reservations", async (req, res) => {
@@ -70,16 +98,15 @@ router.post("/reservations", async (req, res) => {
     month,
   }).returning();
 
+  await autoCreateCleaning(row.id, row.checkOut, row.nights);
+
   res.status(201).json(mapReservation(row));
 });
 
 router.get("/reservations/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   const [row] = await db.select().from(reservationsTable).where(eq(reservationsTable.id, id));
-  if (!row) {
-    res.status(404).json({ error: "Reservation not found" });
-    return;
-  }
+  if (!row) { res.status(404).json({ error: "Reservation not found" }); return; }
   res.json(mapReservation(row));
 });
 
@@ -109,10 +136,7 @@ router.put("/reservations/:id", async (req, res) => {
     month,
   }).where(eq(reservationsTable.id, id)).returning();
 
-  if (!row) {
-    res.status(404).json({ error: "Reservation not found" });
-    return;
-  }
+  if (!row) { res.status(404).json({ error: "Reservation not found" }); return; }
   res.json(mapReservation(row));
 });
 
@@ -120,10 +144,6 @@ router.delete("/reservations/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   await db.delete(reservationsTable).where(eq(reservationsTable.id, id));
   res.status(204).send();
-});
-
-const summaryQuerySchema = z.object({
-  year: z.coerce.number().optional(),
 });
 
 router.get("/summary/:year", async (req, res) => {
@@ -160,13 +180,13 @@ router.get("/summary/:year", async (req, res) => {
     byMonthMap[r.month].reservationCount += 1;
   }
 
-  const { cleaningsTable } = await import("@workspace/db");
   const cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
-  let totalCleaningPaid = 0, totalCleaningPending = 0;
-  for (const c of cleaningRows) {
-    const cost = parseFloat(c.cost);
-    if (c.paid) totalCleaningPaid += cost; else totalCleaningPending += cost;
-  }
+  const totalCleaningPot = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
+
+  const withdrawalRows = await db.select().from(withdrawalsTable);
+  const totalWithdrawn = withdrawalRows.reduce((s, w) => s + parseFloat(w.amount), 0);
+  const totalCleaningPending = Math.max(0, totalCleaningPot - totalWithdrawn);
+  const totalCleaningPaid = Math.min(totalWithdrawn, totalCleaningPot);
 
   res.json({
     year,
@@ -190,28 +210,23 @@ const balanceForecastSchema = z.object({
 
 router.post("/balance-forecast", async (req, res) => {
   const parsed = balanceForecastSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: "Invalid data" });
-    return;
-  }
+  if (!parsed.success) { res.status(400).json({ error: "Invalid data" }); return; }
 
   const { currentBankBalance, year, month } = parsed.data;
-  const { cleaningsTable } = await import("@workspace/db");
 
   const reservationRows = await db.select().from(reservationsTable)
     .where(and(eq(reservationsTable.year, year), eq(reservationsTable.month, month)));
 
-  const cleaningRows = await db.select().from(cleaningsTable)
-    .where(and(eq(cleaningsTable.paid, false)));
+  const allCleanings = await db.select().from(cleaningsTable);
+  const allWithdrawals = await db.select().from(withdrawalsTable);
+
+  const totalCleaningPot = allCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const totalWithdrawn = allWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
+  const pendingCleaningCosts = Math.max(0, totalCleaningPot - totalWithdrawn);
 
   let netIncomeThisMonth = 0;
   for (const r of reservationRows) {
     netIncomeThisMonth += parseFloat(r.netAmount);
-  }
-
-  let pendingCleaningCosts = 0;
-  for (const c of cleaningRows) {
-    pendingCleaningCosts += parseFloat(c.cost);
   }
 
   const projectedBalance = currentBankBalance + netIncomeThisMonth - pendingCleaningCosts;
@@ -225,8 +240,9 @@ router.post("/balance-forecast", async (req, res) => {
     projectedBalance,
     hasSufficientFunds,
     shortfall,
-    details: `Saldo actual: ${currentBankBalance.toFixed(2)}€ + Ingresos netos del mes: ${netIncomeThisMonth.toFixed(2)}€ - Limpiezas pendientes: ${pendingCleaningCosts.toFixed(2)}€ = ${projectedBalance.toFixed(2)}€`,
+    details: `Saldo actual: ${currentBankBalance.toFixed(2)}€ + Ingresos netos del mes: ${netIncomeThisMonth.toFixed(2)}€ - Bote limpieza pendiente: ${pendingCleaningCosts.toFixed(2)}€ = ${projectedBalance.toFixed(2)}€`,
   });
 });
 
+export { autoCreateCleaning };
 export default router;
