@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable } from "@workspace/db";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 const router: IRouter = Router();
@@ -63,7 +63,15 @@ router.get("/reservations", async (req, res) => {
   const platform = req.query.platform as string | undefined;
 
   let conditions = [];
-  if (year) conditions.push(eq(reservationsTable.year, year));
+  if (year) {
+    // Include reservations where check-in OR check-out falls in the requested year
+    conditions.push(
+      or(
+        eq(reservationsTable.year, year),
+        sql`EXTRACT(year FROM ${reservationsTable.checkOut}::date) = ${year}`
+      )
+    );
+  }
   if (platform) conditions.push(eq(reservationsTable.platform, platform));
 
   const rows = await db.select().from(reservationsTable)

@@ -192,6 +192,11 @@ export default function Reservations() {
                       <TableCell>
                         <div className="text-sm">{formatDate(r.checkIn)}</div>
                         <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
+                        {new Date(r.checkIn).getFullYear() !== new Date(r.checkOut).getFullYear() && (
+                          <div className="text-xs text-violet-600 font-medium mt-0.5">
+                            {new Date(r.checkIn).getFullYear()} → {new Date(r.checkOut).getFullYear()}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-right text-muted-foreground">{formatCurrency(r.grossAmount)}</TableCell>
                       <TableCell className="text-right text-destructive text-sm">
