@@ -258,5 +258,100 @@ router.post("/balance-forecast", async (req, res) => {
   });
 });
 
+const runwayForecastSchema = z.object({
+  currentBankBalance: z.coerce.number(),
+  monthlyExpenses: z.coerce.number().min(0),
+});
+
+router.post("/runway-forecast", async (req, res) => {
+  const parsed = runwayForecastSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: "Invalid data" }); return; }
+
+  const { currentBankBalance, monthlyExpenses } = parsed.data;
+  const today = new Date().toISOString().split("T")[0];
+
+  // Current pending bote (all accumulated cleanings minus all withdrawals)
+  const allCleanings = await db.select().from(cleaningsTable);
+  const allWithdrawals = await db.select().from(withdrawalsTable);
+  const currentPot = allCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const totalWithdrawn = allWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
+  const pendingBote = Math.max(0, currentPot - totalWithdrawn);
+
+  // All future reservations (checkout > today)
+  const futureRows = await db.select().from(reservationsTable)
+    .where(sql`${reservationsTable.checkOut} > ${today}`);
+
+  const now = new Date();
+  let balance = currentBankBalance - pendingBote;
+
+  const months: Array<{
+    year: number;
+    month: number;
+    label: string;
+    income: number;
+    cleaningCosts: number;
+    expenses: number;
+    netChange: number;
+    runningBalance: number;
+    hasFunds: boolean;
+    reservationCount: number;
+  }> = [];
+
+  const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+  let firstNegativeIdx = -1;
+
+  for (let i = 0; i < 24; i++) {
+    const date = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+
+    const monthRes = futureRows.filter(r => {
+      const co = new Date(r.checkOut);
+      return co.getFullYear() === year && (co.getMonth() + 1) === month;
+    });
+
+    const income = monthRes.reduce((s, r) => s + parseFloat(r.netAmount), 0);
+    const cleaningCosts = monthRes.reduce((s, r) => {
+      const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
+      return s + (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
+    }, 0);
+
+    const netChange = income - cleaningCosts - monthlyExpenses;
+    balance += netChange;
+
+    const hasFunds = balance >= 0;
+    if (!hasFunds && firstNegativeIdx === -1) firstNegativeIdx = i;
+
+    months.push({
+      year,
+      month,
+      label: `${monthNames[month - 1]} ${year}`,
+      income,
+      cleaningCosts,
+      expenses: monthlyExpenses,
+      netChange,
+      runningBalance: balance,
+      hasFunds,
+      reservationCount: monthRes.length,
+    });
+
+    // Stop 2 months after going negative (to show the trend)
+    if (firstNegativeIdx !== -1 && i >= firstNegativeIdx + 1) break;
+  }
+
+  const sustainableMonths = firstNegativeIdx === -1 ? months.length : firstNegativeIdx;
+  const runsOutAt = firstNegativeIdx !== -1 ? months[firstNegativeIdx] : null;
+
+  res.json({
+    currentBankBalance,
+    pendingBote,
+    balanceAfterBote: currentBankBalance - pendingBote,
+    monthlyExpenses,
+    months,
+    sustainableMonths,
+    runsOutAt,
+  });
+});
+
 export { autoCreateCleaning };
 export default router;

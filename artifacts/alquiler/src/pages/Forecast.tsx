@@ -2,21 +2,25 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { useMutation } from "@tanstack/react-query";
 import { useBalanceForecast } from "@/hooks/use-app-api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Wallet, ArrowRight, ShieldCheck, AlertTriangle } from "lucide-react";
+import { Wallet, ArrowRight, ShieldCheck, AlertTriangle, CalendarClock, TrendingDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const formSchema = z.object({
+const BASE_URL = import.meta.env.BASE_URL ?? "/";
+
+// ── Previsión de un mes ────────────────────────────────────────────
+const forecastSchema = z.object({
   currentBankBalance: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
   monthlyExpenses: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
   month: z.coerce.number().min(1).max(12),
-  year: z.coerce.number()
+  year: z.coerce.number(),
 });
 
-type FormData = z.infer<typeof formSchema>;
+type ForecastForm = z.infer<typeof forecastSchema>;
 
 interface ForecastResult {
   currentBankBalance: number;
@@ -28,37 +32,94 @@ interface ForecastResult {
   shortfall: number;
 }
 
+// ── Runway ─────────────────────────────────────────────────────────
+const runwaySchema = z.object({
+  currentBankBalance: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
+  monthlyExpenses: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
+});
+
+type RunwayForm = z.infer<typeof runwaySchema>;
+
+interface RunwayMonth {
+  year: number;
+  month: number;
+  label: string;
+  income: number;
+  cleaningCosts: number;
+  expenses: number;
+  netChange: number;
+  runningBalance: number;
+  hasFunds: boolean;
+  reservationCount: number;
+}
+
+interface RunwayResult {
+  currentBankBalance: number;
+  pendingBote: number;
+  balanceAfterBote: number;
+  monthlyExpenses: number;
+  months: RunwayMonth[];
+  sustainableMonths: number;
+  runsOutAt: RunwayMonth | null;
+}
+
+async function fetchRunway(data: RunwayForm): Promise<RunwayResult> {
+  const res = await fetch(`${BASE_URL}api/runway-forecast`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Error al calcular");
+  return res.json();
+}
+
+// ── Componente ─────────────────────────────────────────────────────
 export default function Forecast() {
-  const mutation = useBalanceForecast();
+  const balanceMutation = useBalanceForecast();
   const [result, setResult] = useState<ForecastResult | null>(null);
+  const [runway, setRunway] = useState<RunwayResult | null>(null);
 
   const currentDate = new Date();
 
-  const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
-    resolver: zodResolver(formSchema),
+  const forecastForm = useForm<ForecastForm>({
+    resolver: zodResolver(forecastSchema),
     defaultValues: {
       currentBankBalance: 0,
       monthlyExpenses: 0,
       month: currentDate.getMonth() + 1,
-      year: currentDate.getFullYear()
-    }
+      year: currentDate.getFullYear(),
+    },
   });
 
-  const onSubmit = (data: FormData) => {
-    mutation.mutate({ data: { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year } }, {
-      onSuccess: (res) => {
-        const projected = res.projectedBalance - data.monthlyExpenses;
-        setResult({
-          currentBankBalance: res.currentBankBalance,
-          netIncomeThisMonth: res.netIncomeThisMonth,
-          pendingCleaningCosts: res.pendingCleaningCosts,
-          monthlyExpenses: data.monthlyExpenses,
-          projectedBalance: projected,
-          hasSufficientFunds: projected >= 0,
-          shortfall: projected < 0 ? Math.abs(projected) : 0,
-        });
+  const runwayForm = useForm<RunwayForm>({
+    resolver: zodResolver(runwaySchema),
+    defaultValues: { currentBankBalance: 0, monthlyExpenses: 0 },
+  });
+
+  const runwayMutation = useMutation({ mutationFn: fetchRunway });
+
+  const onForecastSubmit = (data: ForecastForm) => {
+    balanceMutation.mutate(
+      { data: { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year } },
+      {
+        onSuccess: (res) => {
+          const projected = res.projectedBalance - data.monthlyExpenses;
+          setResult({
+            currentBankBalance: res.currentBankBalance,
+            netIncomeThisMonth: res.netIncomeThisMonth,
+            pendingCleaningCosts: res.pendingCleaningCosts,
+            monthlyExpenses: data.monthlyExpenses,
+            projectedBalance: projected,
+            hasSufficientFunds: projected >= 0,
+            shortfall: projected < 0 ? Math.abs(projected) : 0,
+          });
+        },
       }
-    });
+    );
+  };
+
+  const onRunwaySubmit = (data: RunwayForm) => {
+    runwayMutation.mutate(data, { onSuccess: setRunway });
   };
 
   const months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -67,65 +128,54 @@ export default function Forecast() {
     <Layout>
       <div className="mb-8">
         <h1 className="text-3xl font-display font-extrabold text-foreground">Previsión de Saldo</h1>
-        <p className="text-muted-foreground mt-1">Calcula si habrá dinero suficiente a fin de mes</p>
+        <p className="text-muted-foreground mt-1">Herramientas para estimar la situación financiera futura</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {/* ── Previsión de un mes concreto ── */}
+      <h2 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
+        <Wallet size={20} className="text-primary" /> Previsión de un mes
+      </h2>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-12">
         <Card className="shadow-lg border-border/50 h-fit">
           <CardHeader className="bg-muted/30 border-b pb-4">
             <CardTitle className="flex items-center gap-2">
-              <Wallet className="text-primary" /> Datos Actuales
+              <Wallet className="text-primary" /> Datos
             </CardTitle>
           </CardHeader>
           <CardContent className="p-6">
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+            <form onSubmit={forecastForm.handleSubmit(onForecastSubmit)} className="space-y-5">
               <div className="space-y-2">
                 <Label className="text-base font-semibold">Saldo Bancario Actual (€)</Label>
                 <div className="relative">
                   <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    className="pl-8 h-14 text-lg font-bold"
-                    placeholder="0.00"
-                    {...register("currentBankBalance")}
-                  />
+                  <Input type="number" step="0.01" className="pl-8 h-14 text-lg font-bold" placeholder="0.00" {...forecastForm.register("currentBankBalance")} />
                 </div>
-                {errors.currentBankBalance && <span className="text-sm text-destructive">{errors.currentBankBalance.message}</span>}
+                {forecastForm.formState.errors.currentBankBalance && <span className="text-sm text-destructive">{forecastForm.formState.errors.currentBankBalance.message}</span>}
               </div>
-
               <div className="space-y-2">
                 <Label className="text-base font-semibold">Gastos Mensuales Estimados (€)</Label>
                 <p className="text-xs text-muted-foreground">Hipoteca, suministros, comunidad, etc.</p>
                 <div className="relative">
                   <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    className="pl-8 h-14 text-lg font-bold"
-                    placeholder="0.00"
-                    {...register("monthlyExpenses")}
-                  />
+                  <Input type="number" step="0.01" className="pl-8 h-14 text-lg font-bold" placeholder="0.00" {...forecastForm.register("monthlyExpenses")} />
                 </div>
-                {errors.monthlyExpenses && <span className="text-sm text-destructive">{errors.monthlyExpenses.message}</span>}
+                {forecastForm.formState.errors.monthlyExpenses && <span className="text-sm text-destructive">{forecastForm.formState.errors.monthlyExpenses.message}</span>}
               </div>
-
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Mes Objetivo</Label>
-                  <Select {...register("month")} className="h-12">
+                  <Select {...forecastForm.register("month")} className="h-12">
                     {months.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                   </Select>
                 </div>
                 <div className="space-y-2">
                   <Label>Año</Label>
-                  <Select {...register("year")} className="h-12">
+                  <Select {...forecastForm.register("year")} className="h-12">
                     {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
                   </Select>
                 </div>
               </div>
-
-              <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={mutation.isPending}>
+              <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={balanceMutation.isPending}>
                 Calcular Previsión <ArrowRight size={20} />
               </Button>
             </form>
@@ -140,13 +190,9 @@ export default function Forecast() {
                   {result.hasSufficientFunds ? <ShieldCheck size={32} /> : <AlertTriangle size={32} />}
                 </div>
                 <h3 className="text-xl font-bold opacity-90">Saldo Proyectado Fin de Mes</h3>
-                <div className="text-5xl font-extrabold mt-2 tracking-tight">
-                  {formatCurrency(result.projectedBalance)}
-                </div>
+                <div className="text-5xl font-extrabold mt-2 tracking-tight">{formatCurrency(result.projectedBalance)}</div>
                 <p className="mt-4 font-medium text-lg">
-                  {result.hasSufficientFunds
-                    ? "✓ Fondos suficientes"
-                    : `⚠️ Faltan ${formatCurrency(result.shortfall)}`}
+                  {result.hasSufficientFunds ? "✓ Fondos suficientes" : `⚠️ Faltan ${formatCurrency(result.shortfall)}`}
                 </p>
               </div>
               <CardContent className="p-0">
@@ -186,6 +232,119 @@ export default function Forecast() {
             </Card>
           </div>
         )}
+      </div>
+
+      {/* ── Runway: hasta cuándo llegan los fondos ── */}
+      <div className="border-t border-border/50 pt-10">
+        <h2 className="text-lg font-bold text-foreground mb-1 flex items-center gap-2">
+          <CalendarClock size={20} className="text-primary" /> ¿Hasta cuándo llegan los fondos?
+        </h2>
+        <p className="text-muted-foreground text-sm mb-6">
+          Calcula mes a mes cuánto dura el dinero, descontando limpiezas e ingresos futuros de reservas ya registradas.
+        </p>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          <Card className="shadow-lg border-border/50 h-fit">
+            <CardHeader className="bg-muted/30 border-b pb-4">
+              <CardTitle className="flex items-center gap-2">
+                <TrendingDown className="text-primary" /> Parámetros
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-6">
+              <form onSubmit={runwayForm.handleSubmit(onRunwaySubmit)} className="space-y-5">
+                <div className="space-y-2">
+                  <Label className="text-base font-semibold">Saldo Bancario Actual (€)</Label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
+                    <Input type="number" step="0.01" className="pl-8 h-14 text-lg font-bold" placeholder="0.00" {...runwayForm.register("currentBankBalance")} />
+                  </div>
+                  {runwayForm.formState.errors.currentBankBalance && <span className="text-sm text-destructive">{runwayForm.formState.errors.currentBankBalance.message}</span>}
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-base font-semibold">Gastos Mensuales Fijos (€)</Label>
+                  <p className="text-xs text-muted-foreground">Hipoteca, suministros, comunidad, etc.</p>
+                  <div className="relative">
+                    <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
+                    <Input type="number" step="0.01" className="pl-8 h-14 text-lg font-bold" placeholder="0.00" {...runwayForm.register("monthlyExpenses")} />
+                  </div>
+                  {runwayForm.formState.errors.monthlyExpenses && <span className="text-sm text-destructive">{runwayForm.formState.errors.monthlyExpenses.message}</span>}
+                </div>
+                <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={runwayMutation.isPending}>
+                  Ver proyección mes a mes <ArrowRight size={20} />
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          {runway && (
+            <div className="animate-in fade-in slide-in-from-right-8 duration-500 space-y-4">
+              {/* Resumen */}
+              <Card className={cn("border-2 shadow-xl overflow-hidden", runway.runsOutAt ? "border-destructive/50" : "border-emerald-500/50")}>
+                <div className={cn("p-5 text-white text-center", runway.runsOutAt ? "bg-gradient-to-b from-destructive to-red-600" : "bg-gradient-to-b from-emerald-500 to-emerald-600")}>
+                  <div className="mx-auto w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mb-3 backdrop-blur-sm">
+                    {runway.runsOutAt ? <AlertTriangle size={28} /> : <ShieldCheck size={28} />}
+                  </div>
+                  {runway.runsOutAt ? (
+                    <>
+                      <p className="text-sm font-medium opacity-80 mb-1">Los fondos se agotan en</p>
+                      <div className="text-3xl font-extrabold">{runway.runsOutAt.label}</div>
+                      <p className="text-sm mt-2 opacity-80">{runway.sustainableMonths} {runway.sustainableMonths === 1 ? "mes" : "meses"} disponibles</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-sm font-medium opacity-80 mb-1">Fondos disponibles durante</p>
+                      <div className="text-3xl font-extrabold">+{runway.sustainableMonths} meses</div>
+                      <p className="text-sm mt-2 opacity-80">Con las reservas actuales registradas</p>
+                    </>
+                  )}
+                </div>
+                <div className="bg-background px-5 py-3 grid grid-cols-3 gap-3 text-center text-sm border-t divide-x divide-border/50">
+                  <div>
+                    <p className="text-muted-foreground text-xs">Saldo inicial</p>
+                    <p className="font-bold">{formatCurrency(runway.currentBankBalance)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground text-xs">Bote pendiente</p>
+                    <p className="font-bold text-orange-600">-{formatCurrency(runway.pendingBote)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground text-xs">Tras bote</p>
+                    <p className={cn("font-bold", runway.balanceAfterBote >= 0 ? "text-emerald-600" : "text-destructive")}>
+                      {formatCurrency(runway.balanceAfterBote)}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+
+              {/* Tabla mes a mes */}
+              <Card className="shadow-lg border-border/50 overflow-hidden">
+                <CardHeader className="bg-muted/30 border-b py-3 px-4">
+                  <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Evolución mensual</CardTitle>
+                </CardHeader>
+                <div className="divide-y divide-border/40">
+                  {runway.months.map((m) => (
+                    <div key={`${m.year}-${m.month}`} className={cn("px-4 py-3 flex items-center justify-between gap-2", !m.hasFunds && "bg-red-50/60 dark:bg-red-950/20")}>
+                      <div className="flex items-center gap-3 min-w-[90px]">
+                        <span className={cn("w-2 h-2 rounded-full flex-shrink-0", m.hasFunds ? "bg-emerald-500" : "bg-destructive")} />
+                        <span className="font-semibold text-sm">{m.label}</span>
+                      </div>
+                      <div className="flex gap-4 text-xs text-muted-foreground flex-1 justify-center">
+                        {m.income > 0 && <span className="text-emerald-600 font-medium">+{formatCurrency(m.income)}</span>}
+                        {m.cleaningCosts > 0 && <span className="text-orange-500">-{formatCurrency(m.cleaningCosts)} limp.</span>}
+                        <span className="text-red-500">-{formatCurrency(m.expenses)} gastos</span>
+                      </div>
+                      <div className="text-right min-w-[90px]">
+                        <span className={cn("font-bold text-sm", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
+                          {formatCurrency(m.runningBalance)}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </div>
+          )}
+        </div>
       </div>
     </Layout>
   );
