@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useYearSummary } from "@/hooks/use-app-api";
 import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { Layout } from "@/components/layout/Layout";
 import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,9 +19,9 @@ export default function Summary() {
 
   const chartData = summary?.byMonth.map(m => ({
     name: months[m.month - 1],
-    bruto: m.gross,
-    neto: m.net,
-    beneficio: m.net - m.cleaningCosts,
+    booking: m.byPlatform?.booking || 0,
+    airbnb: m.byPlatform?.airbnb || 0,
+    private: m.byPlatform?.private || 0,
   })) || [];
 
   const totalBeneficio = summary ? summary.totalNet - summary.totalCleaningCosts : 0;
@@ -163,7 +163,7 @@ export default function Summary() {
             {/* Chart */}
             <Card className="lg:col-span-2 shadow-sm">
               <CardHeader>
-                <CardTitle>Desglose Mensual</CardTitle>
+                <CardTitle>Neto Mensual por Plataforma</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="h-[350px] w-full mt-2">
@@ -177,19 +177,18 @@ export default function Summary() {
                         contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
                         formatter={(value: number, name: string) => [
                           formatCurrency(value),
-                          name === "bruto" ? "Bruto" : name === "neto" ? "Neto (−IVA)" : "Beneficio (−Limpieza)"
+                          name === "booking" ? "Booking" : name === "airbnb" ? "Airbnb" : "Privado"
                         ]}
                       />
-                      <Bar dataKey="bruto" radius={[4, 4, 0, 0]} fill="var(--color-muted)" opacity={0.5} />
-                      <Bar dataKey="neto" radius={[4, 4, 0, 0]} fill="var(--color-primary)" opacity={0.7} />
-                      <Bar dataKey="beneficio" radius={[4, 4, 0, 0]} fill="#10b981" />
+                      <Legend
+                        formatter={(value) => value === "booking" ? "Booking" : value === "airbnb" ? "Airbnb" : "Privado"}
+                        wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
+                      />
+                      <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
+                      <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
+                      <Bar dataKey="private" stackId="net" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
-                  <div className="flex gap-4 justify-center mt-2 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-muted opacity-60"></span> Bruto</span>
-                    <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{background:'var(--color-primary)', opacity:0.7}}></span> Neto (−IVA)</span>
-                    <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-emerald-500"></span> Beneficio</span>
-                  </div>
                 </div>
               </CardContent>
             </Card>

@@ -167,7 +167,7 @@ router.get("/summary/:year", async (req, res) => {
   const financialRows = rows.filter(r => r.platform !== "own");
 
   const byPlatform: Record<string, { gross: number; fees: number; net: number; count: number }> = {};
-  const byMonthMap: Record<number, { month: number; gross: number; fees: number; net: number; cleaningCosts: number; reservationCount: number }> = {};
+  const byMonthMap: Record<number, { month: number; gross: number; fees: number; net: number; cleaningCosts: number; reservationCount: number; byPlatform: Record<string, number> }> = {};
 
   let totalGross = 0, totalFees = 0, totalNet = 0;
 
@@ -186,11 +186,12 @@ router.get("/summary/:year", async (req, res) => {
     byPlatform[r.platform].net += net;
     byPlatform[r.platform].count += 1;
 
-    if (!byMonthMap[r.month]) byMonthMap[r.month] = { month: r.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0 };
+    if (!byMonthMap[r.month]) byMonthMap[r.month] = { month: r.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0, byPlatform: {} };
     byMonthMap[r.month].gross += gross;
     byMonthMap[r.month].fees += fees;
     byMonthMap[r.month].net += net;
     byMonthMap[r.month].reservationCount += 1;
+    byMonthMap[r.month].byPlatform[r.platform] = (byMonthMap[r.month].byPlatform[r.platform] || 0) + net;
   }
 
   // Actual cleaning costs from cleaningsTable (source of truth)

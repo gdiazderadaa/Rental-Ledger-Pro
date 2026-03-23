@@ -97,6 +97,7 @@ export interface MonthSummary {
   net: number;
   cleaningCosts: number;
   reservationCount: number;
+  byPlatform: Record<string, number>;
 }
 
 export interface YearSummary {
