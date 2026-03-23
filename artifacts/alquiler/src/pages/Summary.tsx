@@ -4,20 +4,23 @@ import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/u
 import { formatCurrency } from "@/lib/utils";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from "recharts";
 import { Layout } from "@/components/layout/Layout";
-import { TrendingUp, Euro, CreditCard, PiggyBank } from "lucide-react";
+import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 export default function Summary() {
   const [year, setYear] = useState(new Date().getFullYear());
   const { data: summary, isLoading, error } = useYearSummary(year);
 
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-  
+
   const chartData = summary?.byMonth.map(m => ({
     name: months[m.month - 1],
-    net: m.net,
-    gross: m.gross,
-    cleaning: m.cleaningCosts
+    bruto: m.gross,
+    neto: m.net,
+    beneficio: m.net - m.cleaningCosts,
   })) || [];
+
+  const totalBeneficio = summary ? summary.totalNet - summary.totalCleaningCosts : 0;
 
   return (
     <Layout>
@@ -28,12 +31,12 @@ export default function Summary() {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-sm font-medium">Año:</span>
-          <Select 
-            value={year.toString()} 
+          <Select
+            value={year.toString()}
             onChange={(e) => setYear(parseInt(e.target.value))}
             className="w-32 font-bold"
           >
-            {[2023, 2024, 2025, 2026].map(y => (
+            {[2023, 2024, 2025, 2026, 2027].map(y => (
               <option key={y} value={y}>{y}</option>
             ))}
           </Select>
@@ -46,82 +49,115 @@ export default function Summary() {
         <div className="p-6 bg-destructive/10 text-destructive rounded-xl border border-destructive/20">Error al cargar el resumen.</div>
       ) : summary ? (
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <Card className="bg-gradient-to-br from-primary to-primary/90 text-primary-foreground shadow-lg shadow-primary/20 border-0">
-              <CardContent className="p-6">
+              <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-primary-foreground/70 font-medium text-sm">Ingreso Neto Total</p>
-                    <h3 className="text-3xl font-bold mt-2">{formatCurrency(summary.totalNet)}</h3>
+                    <p className="text-primary-foreground/70 font-medium text-xs uppercase tracking-wide">Ingreso Bruto</p>
+                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(summary.totalGross)}</h3>
                   </div>
-                  <div className="p-3 bg-white/10 rounded-xl"><TrendingUp size={24} /></div>
+                  <div className="p-2 bg-white/10 rounded-lg"><Euro size={20} /></div>
                 </div>
               </CardContent>
             </Card>
 
             <Card className="hover:shadow-md transition-shadow">
-              <CardContent className="p-6">
+              <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-sm">Ingreso Bruto</p>
-                    <h3 className="text-2xl font-bold text-foreground mt-2">{formatCurrency(summary.totalGross)}</h3>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">IVA (24%)</p>
+                    <h3 className="text-2xl font-bold text-destructive mt-1">-{formatCurrency(summary.totalPlatformFees)}</h3>
                   </div>
-                  <div className="p-3 bg-blue-50 text-blue-600 rounded-xl"><Euro size={24} /></div>
+                  <div className="p-2 bg-red-50 text-destructive rounded-lg"><Receipt size={20} /></div>
                 </div>
               </CardContent>
             </Card>
 
             <Card className="hover:shadow-md transition-shadow">
-              <CardContent className="p-6">
+              <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-sm">Gastos Plataformas</p>
-                    <h3 className="text-2xl font-bold text-destructive mt-2">{formatCurrency(summary.totalPlatformFees)}</h3>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Ingreso Neto</p>
+                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(summary.totalNet)}</h3>
                   </div>
-                  <div className="p-3 bg-red-50 text-destructive rounded-xl"><CreditCard size={24} /></div>
+                  <div className="p-2 bg-blue-50 text-blue-600 rounded-lg"><TrendingUp size={20} /></div>
                 </div>
               </CardContent>
             </Card>
 
             <Card className="hover:shadow-md transition-shadow">
-              <CardContent className="p-6">
+              <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-sm">Gastos Limpieza</p>
-                    <h3 className="text-2xl font-bold text-orange-600 mt-2">{formatCurrency(summary.totalCleaningCosts)}</h3>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Limpiezas</p>
+                    <h3 className="text-2xl font-bold text-orange-600 mt-1">-{formatCurrency(summary.totalCleaningCosts)}</h3>
                   </div>
-                  <div className="p-3 bg-orange-50 text-orange-600 rounded-xl"><PiggyBank size={24} /></div>
+                  <div className="p-2 bg-orange-50 text-orange-600 rounded-lg"><PiggyBank size={20} /></div>
                 </div>
               </CardContent>
             </Card>
+
+            <Card className="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/20 border-0">
+              <CardContent className="p-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-white/70 font-medium text-xs uppercase tracking-wide">Beneficio Neto</p>
+                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(totalBeneficio)}</h3>
+                  </div>
+                  <div className="p-2 bg-white/20 rounded-lg"><Sparkles size={20} /></div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Formula strip */}
+          <div className="flex flex-wrap items-center gap-2 text-sm px-1">
+            <span className="font-semibold text-muted-foreground">Cálculo:</span>
+            <span className="px-3 py-1 bg-primary/10 text-primary rounded-full font-medium">Bruto {formatCurrency(summary.totalGross)}</span>
+            <span className="text-muted-foreground">−</span>
+            <span className="px-3 py-1 bg-destructive/10 text-destructive rounded-full font-medium">IVA {formatCurrency(summary.totalPlatformFees)}</span>
+            <span className="text-muted-foreground">=</span>
+            <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">Neto {formatCurrency(summary.totalNet)}</span>
+            <span className="text-muted-foreground">−</span>
+            <span className="px-3 py-1 bg-orange-50 text-orange-700 rounded-full font-medium">Limpieza {formatCurrency(summary.totalCleaningCosts)}</span>
+            <span className="text-muted-foreground">=</span>
+            <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full font-bold">Beneficio {formatCurrency(totalBeneficio)}</span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Chart */}
             <Card className="lg:col-span-2 shadow-sm">
               <CardHeader>
-                <CardTitle>Ingresos Netos por Mes</CardTitle>
+                <CardTitle>Desglose Mensual</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="h-[350px] w-full mt-4">
+                <div className="h-[350px] w-full mt-2">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748B', fontSize: 12 }} dy={10} />
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748B', fontSize: 12 }} tickFormatter={(val) => `€${val}`} />
-                      <Tooltip 
+                      <Tooltip
                         cursor={{ fill: '#F1F5F9' }}
                         contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
-                        formatter={(value: number) => formatCurrency(value)}
+                        formatter={(value: number, name: string) => [
+                          formatCurrency(value),
+                          name === "bruto" ? "Bruto" : name === "neto" ? "Neto (−IVA)" : "Beneficio (−Limpieza)"
+                        ]}
                       />
-                      <Bar dataKey="net" radius={[6, 6, 0, 0]}>
-                        {chartData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill="var(--color-primary)" />
-                        ))}
-                      </Bar>
+                      <Bar dataKey="bruto" radius={[4, 4, 0, 0]} fill="var(--color-muted)" opacity={0.5} />
+                      <Bar dataKey="neto" radius={[4, 4, 0, 0]} fill="var(--color-primary)" opacity={0.7} />
+                      <Bar dataKey="beneficio" radius={[4, 4, 0, 0]} fill="#10b981" />
                     </BarChart>
                   </ResponsiveContainer>
+                  <div className="flex gap-4 justify-center mt-2 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-muted opacity-60"></span> Bruto</span>
+                    <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm" style={{background:'var(--color-primary)', opacity:0.7}}></span> Neto (−IVA)</span>
+                    <span className="flex items-center gap-1"><span className="inline-block w-3 h-3 rounded-sm bg-emerald-500"></span> Beneficio</span>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -132,36 +168,29 @@ export default function Summary() {
                 <CardTitle>Por Plataforma</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="space-y-6 mt-2">
+                <div className="space-y-5 mt-1">
                   {Object.entries(summary.byPlatform).map(([platform, stats]) => {
-                    const colors: Record<string, string> = {
-                      booking: "text-booking",
-                      airbnb: "text-airbnb",
-                      private: "text-private"
-                    };
-                    const bgs: Record<string, string> = {
-                      booking: "bg-booking/10",
-                      airbnb: "bg-airbnb/10",
-                      private: "bg-private/10"
-                    };
+                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", private: "text-private" };
+                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-private/10" };
+                    const platformBeneficio = stats.net - (summary.byMonth.reduce((s, m) => s + m.cleaningCosts, 0) / summary.reservationCount * stats.count);
                     return (
                       <div key={platform} className="p-4 rounded-xl border bg-card hover:shadow-md transition-shadow">
                         <div className="flex justify-between items-center mb-3">
                           <span className={cn("px-3 py-1 rounded-lg text-sm font-bold uppercase tracking-wider", bgs[platform] || "bg-gray-100", colors[platform] || "text-gray-700")}>
-                            {platform}
+                            {platform === "private" ? "Privado" : platform.charAt(0).toUpperCase() + platform.slice(1)}
                           </span>
                           <span className="text-sm text-muted-foreground font-medium">{stats.count} reservas</span>
                         </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-sm">
+                        <div className="space-y-1 text-sm">
+                          <div className="flex justify-between">
                             <span className="text-muted-foreground">Bruto:</span>
                             <span className="font-medium">{formatCurrency(stats.gross)}</span>
                           </div>
-                          <div className="flex justify-between text-sm text-destructive">
-                            <span>Comisión:</span>
+                          <div className="flex justify-between text-destructive">
+                            <span>IVA (24%):</span>
                             <span>-{formatCurrency(stats.fees)}</span>
                           </div>
-                          <div className="flex justify-between font-bold text-base border-t border-border/50 pt-1 mt-1">
+                          <div className="flex justify-between font-semibold border-t border-border/50 pt-1 mt-1">
                             <span>Neto:</span>
                             <span>{formatCurrency(stats.net)}</span>
                           </div>
@@ -169,6 +198,25 @@ export default function Summary() {
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Cleanings summary */}
+                <div className="mt-5 p-4 rounded-xl border bg-orange-50/50 dark:bg-orange-950/20">
+                  <p className="text-xs font-semibold text-orange-700 uppercase tracking-wide mb-2">Limpiezas del año</p>
+                  <div className="space-y-1 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Total costes:</span>
+                      <span className="font-medium text-orange-700">-{formatCurrency(summary.totalCleaningCosts)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Retirado:</span>
+                      <span className="font-medium">{formatCurrency(summary.totalCleaningPaid)}</span>
+                    </div>
+                    <div className="flex justify-between font-semibold border-t border-orange-200 pt-1 mt-1">
+                      <span className="text-orange-700">Pendiente:</span>
+                      <span className="text-orange-700">{formatCurrency(summary.totalCleaningPending)}</span>
+                    </div>
+                  </div>
                 </div>
               </CardContent>
             </Card>

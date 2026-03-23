@@ -1,5 +1,5 @@
-import { useState, useRef } from "react";
-import { useForm } from "react-hook-form";
+import { useState, useRef, useEffect } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
@@ -10,6 +10,8 @@ import { Layout } from "@/components/layout/Layout";
 import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle } from "lucide-react";
 import { Reservation } from "@workspace/api-client-react/src/generated/api.schemas";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
+
+const IVA_RATE = 0.24;
 
 const formSchema = z.object({
   platform: z.enum(["booking", "airbnb", "private"]),
@@ -31,6 +33,10 @@ interface ImportResult {
   errors: string[];
 }
 
+function beneficio(r: Reservation) {
+  return r.netAmount - r.cleaningCost;
+}
+
 export default function Reservations() {
   const [year, setYear] = useState(new Date().getFullYear());
   const { data: reservations, isLoading } = useReservations(year);
@@ -46,15 +52,22 @@ export default function Reservations() {
   const [importResultOpen, setImportResultOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<FormData>({
+  const { register, handleSubmit, reset, setValue, control, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(formSchema),
-    defaultValues: {
-      platform: "booking",
-      grossAmount: 0,
-      platformFee: 0,
-      cleaningCost: 0,
-    }
+    defaultValues: { platform: "booking", grossAmount: 0, platformFee: 0, cleaningCost: 0 },
   });
+
+  const watchedPlatform = useWatch({ control, name: "platform" });
+  const watchedGross = useWatch({ control, name: "grossAmount" });
+
+  useEffect(() => {
+    const gross = Number(watchedGross) || 0;
+    if (watchedPlatform === "booking" || watchedPlatform === "airbnb") {
+      setValue("platformFee", parseFloat((gross * IVA_RATE).toFixed(2)));
+    } else {
+      setValue("platformFee", 0);
+    }
+  }, [watchedGross, watchedPlatform, setValue]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -91,43 +104,35 @@ export default function Reservations() {
     }
   };
 
-  const handleImportClick = () => {
-    fileInputRef.current?.click();
-  };
+  const handleImportClick = () => fileInputRef.current?.click();
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = "";
-
     setImporting(true);
     try {
       const formData = new FormData();
       formData.append("file", file);
-
-      const res = await fetch("/api/import/excel", {
-        method: "POST",
-        body: formData,
-      });
-
+      const res = await fetch("/api/import/excel", { method: "POST", body: formData });
       const result = await res.json();
       setImportResult(result);
       setImportResultOpen(true);
-
       queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
     } catch (err) {
-      setImportResult({
-        message: "Error al importar el archivo.",
-        reservationsImported: 0,
-        reservationsSkipped: 0,
-        errors: [String(err)],
-      });
+      setImportResult({ message: "Error al importar el archivo.", reservationsImported: 0, reservationsSkipped: 0, errors: [String(err)] });
       setImportResultOpen(true);
     } finally {
       setImporting(false);
     }
   };
+
+  const totalBruto = reservations?.reduce((s, r) => s + r.grossAmount, 0) ?? 0;
+  const totalIVA = reservations?.reduce((s, r) => s + r.platformFee, 0) ?? 0;
+  const totalNeto = reservations?.reduce((s, r) => s + r.netAmount, 0) ?? 0;
+  const totalLimpieza = reservations?.reduce((s, r) => s + r.cleaningCost, 0) ?? 0;
+  const totalBeneficio = reservations?.reduce((s, r) => s + beneficio(r), 0) ?? 0;
 
   return (
     <Layout>
@@ -140,25 +145,11 @@ export default function Reservations() {
           <Select value={year.toString()} onChange={(e) => setYear(parseInt(e.target.value))} className="w-32 font-bold">
             {[2023, 2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
           </Select>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.xls"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-          <Button
-            variant="outline"
-            onClick={handleImportClick}
-            disabled={importing}
-            className="gap-2"
-          >
-            <FileUp size={18} />
-            {importing ? "Importando..." : "Importar Excel"}
+          <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFileChange} />
+          <Button variant="outline" onClick={handleImportClick} disabled={importing} className="gap-2">
+            <FileUp size={18} />{importing ? "Importando..." : "Importar Excel"}
           </Button>
-          <Button onClick={openCreate} className="gap-2">
-            <Plus size={18} /> Nueva Reserva
-          </Button>
+          <Button onClick={openCreate} className="gap-2"><Plus size={18} /> Nueva Reserva</Button>
         </div>
       </div>
 
@@ -178,46 +169,64 @@ export default function Reservations() {
               </Button>
             </div>
           ) : (
-            <Table>
-              <TableHeader className="bg-muted/30">
-                <TableRow>
-                  <TableHead>Plataforma</TableHead>
-                  <TableHead>Huésped</TableHead>
-                  <TableHead>Fechas</TableHead>
-                  <TableHead className="text-right">Bruto</TableHead>
-                  <TableHead className="text-right">Comisión</TableHead>
-                  <TableHead className="text-right font-bold">Neto</TableHead>
-                  <TableHead className="text-right">Acciones</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {reservations?.map((r) => (
-                  <TableRow key={r.id} className="group">
-                    <TableCell>
-                      <Badge variant={r.platform as any}>{r.platform}</Badge>
-                    </TableCell>
-                    <TableCell className="font-medium">{r.guestName}</TableCell>
-                    <TableCell>
-                      <div className="text-sm">{formatDate(r.checkIn)}</div>
-                      <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
-                    </TableCell>
-                    <TableCell className="text-right text-muted-foreground">{formatCurrency(r.grossAmount)}</TableCell>
-                    <TableCell className="text-right text-destructive text-sm">-{formatCurrency(r.platformFee)}</TableCell>
-                    <TableCell className="text-right font-bold text-primary">{formatCurrency(r.netAmount)}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <Button variant="ghost" size="icon" onClick={() => openEdit(r)}><Edit2 size={16} /></Button>
-                        <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleDelete(r.id)}><Trash2 size={16} /></Button>
-                      </div>
-                    </TableCell>
+            <>
+              <Table>
+                <TableHeader className="bg-muted/30">
+                  <TableRow>
+                    <TableHead>Plataforma</TableHead>
+                    <TableHead>Huésped</TableHead>
+                    <TableHead>Fechas</TableHead>
+                    <TableHead className="text-right">Bruto</TableHead>
+                    <TableHead className="text-right text-destructive/80">IVA (24%)</TableHead>
+                    <TableHead className="text-right">Neto</TableHead>
+                    <TableHead className="text-right text-orange-600">Limpieza</TableHead>
+                    <TableHead className="text-right font-bold">Beneficio</TableHead>
+                    <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {reservations?.map((r) => (
+                    <TableRow key={r.id} className="group">
+                      <TableCell><Badge variant={r.platform as any}>{r.platform}</Badge></TableCell>
+                      <TableCell className="font-medium">{r.guestName}</TableCell>
+                      <TableCell>
+                        <div className="text-sm">{formatDate(r.checkIn)}</div>
+                        <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
+                      </TableCell>
+                      <TableCell className="text-right text-muted-foreground">{formatCurrency(r.grossAmount)}</TableCell>
+                      <TableCell className="text-right text-destructive text-sm">
+                        {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
+                      </TableCell>
+                      <TableCell className="text-right">{formatCurrency(r.netAmount)}</TableCell>
+                      <TableCell className="text-right text-orange-600 text-sm">
+                        {r.cleaningCost > 0 ? `-${formatCurrency(r.cleaningCost)}` : <span className="text-muted-foreground">—</span>}
+                      </TableCell>
+                      <TableCell className="text-right font-bold text-primary">{formatCurrency(beneficio(r))}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <Button variant="ghost" size="icon" onClick={() => openEdit(r)}><Edit2 size={16} /></Button>
+                          <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleDelete(r.id)}><Trash2 size={16} /></Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+
+              {/* Totals footer */}
+              <div className="border-t bg-muted/20 px-4 py-3 flex flex-wrap gap-6 justify-end text-sm">
+                <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(totalBruto)}</strong></span>
+                <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(totalIVA)}</strong></span>
+                <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(totalNeto)}</strong></span>
+                <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(totalLimpieza)}</strong></span>
+                <span className="text-muted-foreground">Beneficio: <strong className="text-primary text-base">{formatCurrency(totalBeneficio)}</strong></span>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
 
+      {/* New/Edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} title={editingId ? "Editar Reserva" : "Nueva Reserva"}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
@@ -247,18 +256,37 @@ export default function Reservations() {
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 p-4 bg-muted/30 rounded-xl border border-border/50">
-            <div className="space-y-2">
-              <Label>Monto Bruto (€)</Label>
-              <Input type="number" step="0.01" {...register("grossAmount")} />
-            </div>
-            <div className="space-y-2">
-              <Label>Comisión Plataforma (€)</Label>
-              <Input type="number" step="0.01" {...register("platformFee")} />
+          <div className="space-y-3 p-4 bg-muted/30 rounded-xl border border-border/50">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Precio Bruto (€)</Label>
+                <Input type="number" step="0.01" {...register("grossAmount")} />
+              </div>
+              <div className="space-y-2">
+                <Label>
+                  IVA (24%) (€)
+                  {(watchedPlatform === "booking" || watchedPlatform === "airbnb") && (
+                    <span className="ml-2 text-xs text-muted-foreground font-normal">auto-calculado</span>
+                  )}
+                  {watchedPlatform === "private" && (
+                    <span className="ml-2 text-xs text-muted-foreground font-normal">no aplica</span>
+                  )}
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  {...register("platformFee")}
+                  readOnly={watchedPlatform === "booking" || watchedPlatform === "airbnb"}
+                  className={watchedPlatform !== "private" ? "bg-muted/50 text-muted-foreground" : ""}
+                />
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Coste Limpieza (€)</Label>
               <Input type="number" step="0.01" {...register("cleaningCost")} />
+            </div>
+            <div className="pt-1 text-xs text-muted-foreground border-t border-border/40">
+              Beneficio estimado: Bruto − IVA − Limpieza
             </div>
           </div>
 
@@ -276,18 +304,16 @@ export default function Reservations() {
         </form>
       </Dialog>
 
+      {/* Import result dialog */}
       <Dialog open={importResultOpen} onOpenChange={setImportResultOpen} title="Resultado de la Importación">
         {importResult && (
           <div className="space-y-4">
             <div className={`flex items-start gap-3 p-4 rounded-xl ${importResult.reservationsImported > 0 ? "bg-green-50 dark:bg-green-950/30" : "bg-muted/50"}`}>
-              {importResult.reservationsImported > 0 ? (
-                <CheckCircle2 className="text-green-600 shrink-0 mt-0.5" size={20} />
-              ) : (
-                <AlertCircle className="text-muted-foreground shrink-0 mt-0.5" size={20} />
-              )}
+              {importResult.reservationsImported > 0
+                ? <CheckCircle2 className="text-green-600 shrink-0 mt-0.5" size={20} />
+                : <AlertCircle className="text-muted-foreground shrink-0 mt-0.5" size={20} />}
               <p className="text-sm font-medium">{importResult.message}</p>
             </div>
-
             <div className="grid grid-cols-2 gap-3">
               <div className="p-3 rounded-lg bg-muted/40 text-center">
                 <div className="text-2xl font-bold text-green-600">{importResult.reservationsImported}</div>
@@ -298,7 +324,6 @@ export default function Reservations() {
                 <div className="text-xs text-muted-foreground mt-1">Filas omitidas</div>
               </div>
             </div>
-
             {importResult.errors.length > 0 && (
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-destructive">Errores ({importResult.errors.length}):</p>
@@ -309,7 +334,6 @@ export default function Reservations() {
                 </div>
               </div>
             )}
-
             <div className="pt-2 flex justify-end">
               <Button onClick={() => setImportResultOpen(false)}>Cerrar</Button>
             </div>
