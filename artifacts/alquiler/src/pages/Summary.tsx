@@ -8,8 +8,12 @@ import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function Summary() {
-  const [year, setYear] = useState(new Date().getFullYear());
-  const { data: summary, isLoading, error } = useYearSummary(year);
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const [mode, setMode] = useState<"ytd" | "full">("ytd");
+  const isCurrentYear = year === currentYear;
+  const useYtd = isCurrentYear && mode === "ytd";
+  const { data: summary, isLoading, error } = useYearSummary(year, useYtd);
 
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -27,19 +31,47 @@ export default function Summary() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
         <div>
           <h1 className="text-3xl font-display font-extrabold text-foreground">Resumen Financiero</h1>
-          <p className="text-muted-foreground mt-1">Análisis de ingresos y gastos del año</p>
+          <p className="text-muted-foreground mt-1">
+            {isCurrentYear && useYtd ? "Solo reservas ya finalizadas (hasta hoy)" : "Todas las reservas del año"}
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium">Año:</span>
-          <Select
-            value={year.toString()}
-            onChange={(e) => setYear(parseInt(e.target.value))}
-            className="w-32 font-bold"
-          >
-            {[2023, 2024, 2025, 2026, 2027].map(y => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </Select>
+        <div className="flex items-center gap-3 flex-wrap">
+          {/* YTD / Año completo toggle — only relevant for current year */}
+          <div className={cn(
+            "flex items-center rounded-lg border p-0.5 text-sm font-medium transition-opacity",
+            !isCurrentYear && "opacity-40 pointer-events-none"
+          )}>
+            <button
+              onClick={() => setMode("ytd")}
+              className={cn(
+                "px-3 py-1 rounded-md transition-all",
+                mode === "ytd" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              YTD
+            </button>
+            <button
+              onClick={() => setMode("full")}
+              className={cn(
+                "px-3 py-1 rounded-md transition-all",
+                mode === "full" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Año completo
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium">Año:</span>
+            <Select
+              value={year.toString()}
+              onChange={(e) => setYear(parseInt(e.target.value))}
+              className="w-32 font-bold"
+            >
+              {[2023, 2024, 2025, 2026, 2027].map(y => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </Select>
+          </div>
         </div>
       </div>
 

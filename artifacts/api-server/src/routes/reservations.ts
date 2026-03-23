@@ -155,7 +155,13 @@ router.delete("/reservations/:id", async (req, res) => {
 
 router.get("/summary/:year", async (req, res) => {
   const year = parseInt(req.params.year);
-  const rows = await db.select().from(reservationsTable).where(eq(reservationsTable.year, year));
+  const ytd = req.query.ytd === "true";
+  const today = new Date().toISOString().split("T")[0];
+
+  let rows = await db.select().from(reservationsTable).where(eq(reservationsTable.year, year));
+  if (ytd) {
+    rows = rows.filter(r => r.checkOut <= today);
+  }
 
   // Exclude "own" visits from financial income calculations
   const financialRows = rows.filter(r => r.platform !== "own");
@@ -188,7 +194,8 @@ router.get("/summary/:year", async (req, res) => {
   }
 
   // Actual cleaning costs from cleaningsTable (source of truth)
-  const cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
+  let cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
+  if (ytd) cleaningRows = cleaningRows.filter(c => c.date <= today);
   const totalCleaningCosts = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
 
   // Group actual cleanings by month for accurate chart data
@@ -198,7 +205,8 @@ router.get("/summary/:year", async (req, res) => {
   }
 
   // Withdrawals filtered by year
-  const withdrawalRows = await db.select().from(withdrawalsTable).where(eq(withdrawalsTable.year, year));
+  let withdrawalRows = await db.select().from(withdrawalsTable).where(eq(withdrawalsTable.year, year));
+  if (ytd) withdrawalRows = withdrawalRows.filter(w => w.date <= today);
   const totalWithdrawn = withdrawalRows.reduce((s, w) => s + parseFloat(w.amount), 0);
   const totalCleaningPending = Math.max(0, totalCleaningCosts - totalWithdrawn);
   const totalCleaningPaid = Math.min(totalWithdrawn, totalCleaningCosts);

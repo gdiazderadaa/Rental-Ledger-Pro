@@ -149,4 +149,5 @@ export type ListCleaningsParams = {
 
 export type GetYearSummaryParams = {
   year?: number;
+  ytd?: boolean;
 };

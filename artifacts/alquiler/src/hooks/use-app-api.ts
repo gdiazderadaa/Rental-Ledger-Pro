@@ -98,8 +98,8 @@ export function useMarkAppCleaningPaid() {
   });
 }
 
-export function useYearSummary(year: number) {
-  return useGetYearSummary(year);
+export function useYearSummary(year: number, ytd?: boolean) {
+  return useGetYearSummary(year, ytd !== undefined ? { ytd } : undefined);
 }
 
 export function useBalanceForecast() {
