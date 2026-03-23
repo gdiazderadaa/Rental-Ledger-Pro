@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { cleaningsTable, insertCleaningSchema, withdrawalsTable, insertWithdrawalSchema } from "@workspace/db";
+import { cleaningsTable, insertCleaningSchema, withdrawalsTable, insertWithdrawalSchema, reservationsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 
 const router: IRouter = Router();
@@ -97,6 +97,20 @@ router.put("/cleanings/:id", async (req, res) => {
     res.status(404).json({ error: "Cleaning not found" });
     return;
   }
+
+  // Sync cleaningCost on the linked reservation so P&L stays consistent
+  if (row.reservationId) {
+    const net = await db.select({
+      netAmount: reservationsTable.netAmount,
+    }).from(reservationsTable).where(eq(reservationsTable.id, row.reservationId));
+
+    if (net.length > 0) {
+      await db.update(reservationsTable)
+        .set({ cleaningCost: data.cost.toString() })
+        .where(eq(reservationsTable.id, row.reservationId));
+    }
+  }
+
   res.json(mapCleaning(row));
 });
 
