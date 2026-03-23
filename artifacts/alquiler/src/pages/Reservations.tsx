@@ -231,12 +231,13 @@ export default function Reservations() {
   const futureRes = (reservations ?? []).filter(r => r.checkOut > today);
 
   function sectionTotals(rows: typeof pastRes) {
+    const financial = rows.filter(r => r.platform !== "own");
     return {
-      bruto: rows.reduce((s, r) => s + r.grossAmount, 0),
-      iva: rows.reduce((s, r) => s + r.platformFee, 0),
-      neto: rows.reduce((s, r) => s + r.netAmount, 0),
-      limpieza: rows.reduce((s, r) => s + r.cleaningCost, 0),
-      beneficio: rows.reduce((s, r) => s + beneficio(r), 0),
+      bruto: financial.reduce((s, r) => s + r.grossAmount, 0),
+      iva: financial.reduce((s, r) => s + r.platformFee, 0),
+      neto: financial.reduce((s, r) => s + r.netAmount, 0),
+      limpieza: financial.reduce((s, r) => s + r.cleaningCost, 0),
+      beneficio: financial.reduce((s, r) => s + beneficio(r), 0),
     };
   }
 
