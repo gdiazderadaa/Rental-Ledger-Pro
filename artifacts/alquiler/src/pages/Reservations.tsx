@@ -7,7 +7,7 @@ import { useReservations, useCreateAppReservation, useUpdateAppReservation, useD
 import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, TrendingUp } from "lucide-react";
+import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock } from "lucide-react";
 import { Reservation } from "@workspace/api-client-react/src/generated/api.schemas";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
@@ -243,7 +243,6 @@ export default function Reservations() {
 
   const pastTotals = sectionTotals(pastRes);
   const futureTotals = sectionTotals(futureRes);
-  const allTotals = sectionTotals(reservations ?? []);
 
   return (
     <Layout>
@@ -309,25 +308,6 @@ export default function Reservations() {
             </Card>
           )}
 
-          {/* Annual projection totals */}
-          {pastRes.length > 0 && futureRes.length > 0 && (
-            <Card className="shadow-sm border-primary/20 bg-primary/5">
-              <div className="flex items-center gap-2 px-5 py-3 border-b border-primary/10">
-                <TrendingUp size={16} className="text-primary" />
-                <span className="font-semibold text-sm text-primary uppercase tracking-wide">Proyección anual {year}</span>
-                <span className="ml-auto text-xs text-muted-foreground">{(reservations ?? []).length} reservas totales</span>
-              </div>
-              <CardContent className="px-5 py-4">
-                <div className="flex flex-wrap gap-6 text-sm">
-                  <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(allTotals.bruto)}</strong></span>
-                  <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(allTotals.iva)}</strong></span>
-                  <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(allTotals.neto)}</strong></span>
-                  <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(allTotals.limpieza)}</strong></span>
-                  <span className="text-muted-foreground">Beneficio: <strong className="text-primary text-base">{formatCurrency(allTotals.beneficio)}</strong></span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </div>
       )}
 
