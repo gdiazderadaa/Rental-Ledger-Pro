@@ -323,25 +323,27 @@ export default function Forecast() {
                 <CardHeader className="bg-muted/30 border-b py-3 px-4">
                   <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Evolución mensual</CardTitle>
                 </CardHeader>
-                <div className="divide-y divide-border/40">
-                  {runway.months.map((m) => (
-                    <div key={`${m.year}-${m.month}`} className={cn("px-4 py-3 flex items-center justify-between gap-2", !m.hasFunds && "bg-red-50/60 dark:bg-red-950/20")}>
-                      <div className="flex items-center gap-3 min-w-[90px]">
-                        <span className={cn("w-2 h-2 rounded-full flex-shrink-0", m.hasFunds ? "bg-emerald-500" : "bg-destructive")} />
-                        <span className="font-semibold text-sm">{m.label}</span>
+                <div className="overflow-x-auto">
+                  <div className="divide-y divide-border/40 min-w-[420px]">
+                    {runway.months.map((m) => (
+                      <div key={`${m.year}-${m.month}`} className={cn("px-4 py-3 flex items-center justify-between gap-2", !m.hasFunds && "bg-red-50/60 dark:bg-red-950/20")}>
+                        <div className="flex items-center gap-3 min-w-[100px]">
+                          <span className={cn("w-2 h-2 rounded-full flex-shrink-0", m.hasFunds ? "bg-emerald-500" : "bg-destructive")} />
+                          <span className="font-semibold text-sm whitespace-nowrap">{m.label}</span>
+                        </div>
+                        <div className="flex gap-3 text-xs text-muted-foreground flex-1 justify-center flex-wrap">
+                          {m.income > 0 && <span className="text-emerald-600 font-medium whitespace-nowrap">+{formatCurrency(m.income)}</span>}
+                          {m.cleaningCosts > 0 && <span className="text-orange-500 whitespace-nowrap">-{formatCurrency(m.cleaningCosts)} limp.</span>}
+                          <span className="text-red-500 whitespace-nowrap">-{formatCurrency(m.expenses)} gastos</span>
+                        </div>
+                        <div className="text-right min-w-[90px]">
+                          <span className={cn("font-bold text-sm whitespace-nowrap", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
+                            {formatCurrency(m.runningBalance)}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex gap-4 text-xs text-muted-foreground flex-1 justify-center">
-                        {m.income > 0 && <span className="text-emerald-600 font-medium">+{formatCurrency(m.income)}</span>}
-                        {m.cleaningCosts > 0 && <span className="text-orange-500">-{formatCurrency(m.cleaningCosts)} limp.</span>}
-                        <span className="text-red-500">-{formatCurrency(m.expenses)} gastos</span>
-                      </div>
-                      <div className="text-right min-w-[90px]">
-                        <span className={cn("font-bold text-sm", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
-                          {formatCurrency(m.runningBalance)}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               </Card>
             </div>
