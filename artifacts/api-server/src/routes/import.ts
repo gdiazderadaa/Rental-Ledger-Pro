@@ -30,7 +30,7 @@ function normalizePlatform(raw: string): "booking" | "airbnb" | "private" | null
   return null;
 }
 
-async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
+async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number, cleaningCost?: number) {
   const today = new Date().toISOString().split("T")[0];
   if (checkOut > today) return;
 
@@ -39,7 +39,11 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
     .where(eq(cleaningsTable.reservationId, reservationId));
   if (existing.length > 0) return;
 
-  const cost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+  // Use provided cost from Excel; if not provided or 0, use pricing defaults
+  const cost = (cleaningCost != null && cleaningCost > 0)
+    ? cleaningCost
+    : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
+
   const dateObj = new Date(checkOut);
   const year = dateObj.getFullYear();
   const month = dateObj.getMonth() + 1;
@@ -167,7 +171,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
           month,
         }).returning();
 
-        await autoCreateCleaning(inserted.id, inserted.checkOut, inserted.nights);
+        await autoCreateCleaning(inserted.id, inserted.checkOut, inserted.nights, cleaningCost);
         results.reservationsImported++;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
