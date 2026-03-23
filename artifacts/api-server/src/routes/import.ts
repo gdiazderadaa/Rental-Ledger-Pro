@@ -120,8 +120,9 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const checkIn = excelDateToISO(checkInSerial);
       const checkOut = excelDateToISO(checkOutSerial);
       const grossAmount = typeof row[colIdx.price] === "number" ? (row[colIdx.price] as number) : 0;
-      const platformFee = typeof row[colIdx.fee] === "number" ? (row[colIdx.fee] as number) : 0;
-      const netAmount = typeof row[colIdx.net] === "number" ? (row[colIdx.net] as number) : grossAmount - platformFee;
+      const rawFee = typeof row[colIdx.fee] === "number" ? (row[colIdx.fee] as number) : 0;
+      const platformFee = platform === "private" ? 0 : rawFee;
+      const netAmount = grossAmount - platformFee;
       const cleaningCost = typeof row[colIdx.cleaning] === "number" ? (row[colIdx.cleaning] as number) : 0;
 
       const nights = Math.max(1, Math.round((checkOutSerial - checkInSerial)));
