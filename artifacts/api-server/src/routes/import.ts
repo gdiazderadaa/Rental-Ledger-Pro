@@ -130,8 +130,10 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const checkOut = excelDateToISO(checkOutSerial);
       const nights = Math.max(1, Math.round((checkOutSerial - checkInSerial)));
       const grossAmount = typeof row[colIdx.price] === "number" ? (row[colIdx.price] as number) : 0;
+      // "Privado" with 0 income = owner visit (visita propia)
+      const effectivePlatform = (platform === "private" && grossAmount === 0) ? "own" : platform;
       const rawFee = typeof row[colIdx.fee] === "number" ? (row[colIdx.fee] as number) : 0;
-      const platformFee = platform === "private" ? 0 : rawFee;
+      const platformFee = effectivePlatform === "private" ? 0 : rawFee;
       const netAmount = grossAmount - platformFee;
       const rawCleaning = typeof row[colIdx.cleaning] === "number" ? (row[colIdx.cleaning] as number) : 0;
       const cleaningCost = rawCleaning > 0 ? rawCleaning : (nights < 15 ? 55 : 75);
@@ -148,7 +150,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
               eq(reservationsTable.guestName, guestName),
               eq(reservationsTable.checkIn, checkIn),
               eq(reservationsTable.checkOut, checkOut),
-              eq(reservationsTable.platform, platform)
+              eq(reservationsTable.platform, effectivePlatform)
             )
           );
 
@@ -158,7 +160,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
         }
 
         const [inserted] = await db.insert(reservationsTable).values({
-          platform,
+          platform: effectivePlatform,
           guestName,
           checkIn,
           checkOut,
