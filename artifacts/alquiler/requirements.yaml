@@ -1,0 +1,16 @@
+packages:
+  "framer-motion": "Page transitions and animated interactions"
+  "recharts": "Data visualization for financial summaries"
+  "date-fns": "Date formatting and manipulation"
+  "clsx": "Conditional class merging"
+  "tailwind-merge": "Tailwind class conflict resolution"
+  "react-hook-form": "Form state management"
+  "@hookform/resolvers": "Zod schema validation for forms"
+  "zod": "Schema validation"
+
+images: []
+
+notes:
+  - Using generated API hooks from @workspace/api-client-react
+  - Currency set to EUR (€)
+  - UI Language: Spanish
