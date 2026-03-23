@@ -27,7 +27,7 @@ export const insertReservationSchema = createInsertSchema(reservationsTable).omi
   year: true,
   month: true,
 }).extend({
-  platform: z.enum(["booking", "airbnb", "private"]),
+  platform: z.enum(["booking", "airbnb", "private", "own"]),
   guestName: z.string().min(1),
   checkIn: z.string(),
   checkOut: z.string(),

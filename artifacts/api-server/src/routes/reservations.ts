@@ -157,21 +157,22 @@ router.get("/summary/:year", async (req, res) => {
   const year = parseInt(req.params.year);
   const rows = await db.select().from(reservationsTable).where(eq(reservationsTable.year, year));
 
+  // Exclude "own" visits from financial income calculations
+  const financialRows = rows.filter(r => r.platform !== "own");
+
   const byPlatform: Record<string, { gross: number; fees: number; net: number; count: number }> = {};
   const byMonthMap: Record<number, { month: number; gross: number; fees: number; net: number; cleaningCosts: number; reservationCount: number }> = {};
 
-  let totalGross = 0, totalFees = 0, totalNet = 0, totalCleaningCosts = 0;
+  let totalGross = 0, totalFees = 0, totalNet = 0;
 
-  for (const r of rows) {
+  for (const r of financialRows) {
     const gross = parseFloat(r.grossAmount);
     const fees = parseFloat(r.platformFee);
     const net = parseFloat(r.netAmount);
-    const cleaning = parseFloat(r.cleaningCost);
 
     totalGross += gross;
     totalFees += fees;
     totalNet += net;
-    totalCleaningCosts += cleaning;
 
     if (!byPlatform[r.platform]) byPlatform[r.platform] = { gross: 0, fees: 0, net: 0, count: 0 };
     byPlatform[r.platform].gross += gross;
@@ -183,17 +184,24 @@ router.get("/summary/:year", async (req, res) => {
     byMonthMap[r.month].gross += gross;
     byMonthMap[r.month].fees += fees;
     byMonthMap[r.month].net += net;
-    byMonthMap[r.month].cleaningCosts += cleaning;
     byMonthMap[r.month].reservationCount += 1;
   }
 
+  // Actual cleaning costs from cleaningsTable (source of truth)
   const cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
-  const totalCleaningPot = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const totalCleaningCosts = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
 
-  const withdrawalRows = await db.select().from(withdrawalsTable);
+  // Group actual cleanings by month for accurate chart data
+  for (const c of cleaningRows) {
+    if (!byMonthMap[c.month]) byMonthMap[c.month] = { month: c.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0 };
+    byMonthMap[c.month].cleaningCosts += parseFloat(c.cost);
+  }
+
+  // Withdrawals filtered by year
+  const withdrawalRows = await db.select().from(withdrawalsTable).where(eq(withdrawalsTable.year, year));
   const totalWithdrawn = withdrawalRows.reduce((s, w) => s + parseFloat(w.amount), 0);
-  const totalCleaningPending = Math.max(0, totalCleaningPot - totalWithdrawn);
-  const totalCleaningPaid = Math.min(totalWithdrawn, totalCleaningPot);
+  const totalCleaningPending = Math.max(0, totalCleaningCosts - totalWithdrawn);
+  const totalCleaningPaid = Math.min(totalWithdrawn, totalCleaningCosts);
 
   res.json({
     year,
@@ -203,7 +211,7 @@ router.get("/summary/:year", async (req, res) => {
     totalCleaningCosts,
     totalCleaningPaid,
     totalCleaningPending,
-    reservationCount: rows.length,
+    reservationCount: financialRows.length,
     byPlatform,
     byMonth: Object.values(byMonthMap).sort((a, b) => a.month - b.month),
   });

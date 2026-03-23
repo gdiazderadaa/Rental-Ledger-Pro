@@ -14,7 +14,7 @@ import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspa
 const IVA_RATE = 0.24;
 
 const formSchema = z.object({
-  platform: z.enum(["booking", "airbnb", "private"]),
+  platform: z.enum(["booking", "airbnb", "private", "own"]),
   guestName: z.string().min(1, "Nombre es requerido"),
   checkIn: z.string().min(1, "Fecha de entrada requerida"),
   checkOut: z.string().min(1, "Fecha de salida requerida"),
@@ -68,6 +68,13 @@ export default function Reservations() {
       setValue("platformFee", 0);
     }
   }, [watchedGross, watchedPlatform, setValue]);
+
+  useEffect(() => {
+    if (watchedPlatform === "own") {
+      setValue("grossAmount", 0);
+      setValue("platformFee", 0);
+    }
+  }, [watchedPlatform, setValue]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -187,7 +194,11 @@ export default function Reservations() {
                 <TableBody>
                   {reservations?.map((r) => (
                     <TableRow key={r.id} className="group">
-                      <TableCell><Badge variant={r.platform as any}>{r.platform}</Badge></TableCell>
+                      <TableCell>
+                        <Badge variant={r.platform as any} className={r.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                          {r.platform === "private" ? "Privado" : r.platform === "own" ? "Visita Propia" : r.platform.charAt(0).toUpperCase() + r.platform.slice(1)}
+                        </Badge>
+                      </TableCell>
                       <TableCell className="font-medium">{r.guestName}</TableCell>
                       <TableCell>
                         <div className="text-sm">{formatDate(r.checkIn)}</div>
@@ -241,11 +252,12 @@ export default function Reservations() {
                 <option value="booking">Booking</option>
                 <option value="airbnb">Airbnb</option>
                 <option value="private">Privado</option>
+                <option value="own">Visita Propia</option>
               </Select>
             </div>
             <div className="space-y-2 col-span-2 sm:col-span-1">
-              <Label>Nombre del Huésped</Label>
-              <Input {...register("guestName")} placeholder="Ej. John Doe" />
+              <Label>{watchedPlatform === "own" ? "Descripción / referencia" : "Nombre del Huésped"}</Label>
+              <Input {...register("guestName")} placeholder={watchedPlatform === "own" ? "Ej. Vacaciones agosto" : "Ej. John Doe"} />
               {errors.guestName && <span className="text-xs text-destructive">{errors.guestName.message}</span>}
             </div>
           </div>
@@ -262,37 +274,45 @@ export default function Reservations() {
           </div>
 
           <div className="space-y-3 p-4 bg-muted/30 rounded-xl border border-border/50">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Precio Bruto (€)</Label>
-                <Input type="number" step="0.01" {...register("grossAmount")} />
+            {watchedPlatform === "own" ? (
+              <p className="text-sm text-purple-700 bg-purple-50 rounded-lg px-3 py-2 border border-purple-200">
+                Visita propia — sin ingresos de alquiler. Solo se registra el coste de limpieza.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Precio Bruto (€)</Label>
+                  <Input type="number" step="0.01" {...register("grossAmount")} />
+                </div>
+                <div className="space-y-2">
+                  <Label>
+                    IVA (24%) (€)
+                    {(watchedPlatform === "booking" || watchedPlatform === "airbnb") && (
+                      <span className="ml-2 text-xs text-muted-foreground font-normal">auto-calculado</span>
+                    )}
+                    {watchedPlatform === "private" && (
+                      <span className="ml-2 text-xs text-muted-foreground font-normal">no aplica</span>
+                    )}
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    {...register("platformFee")}
+                    readOnly={watchedPlatform === "booking" || watchedPlatform === "airbnb"}
+                    className={watchedPlatform !== "private" ? "bg-muted/50 text-muted-foreground" : ""}
+                  />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label>
-                  IVA (24%) (€)
-                  {(watchedPlatform === "booking" || watchedPlatform === "airbnb") && (
-                    <span className="ml-2 text-xs text-muted-foreground font-normal">auto-calculado</span>
-                  )}
-                  {watchedPlatform === "private" && (
-                    <span className="ml-2 text-xs text-muted-foreground font-normal">no aplica</span>
-                  )}
-                </Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  {...register("platformFee")}
-                  readOnly={watchedPlatform === "booking" || watchedPlatform === "airbnb"}
-                  className={watchedPlatform !== "private" ? "bg-muted/50 text-muted-foreground" : ""}
-                />
-              </div>
-            </div>
+            )}
             <div className="space-y-2">
               <Label>Coste Limpieza (€)</Label>
               <Input type="number" step="0.01" {...register("cleaningCost")} />
             </div>
-            <div className="pt-1 text-xs text-muted-foreground border-t border-border/40">
-              Beneficio estimado: Bruto − IVA − Limpieza
-            </div>
+            {watchedPlatform !== "own" && (
+              <div className="pt-1 text-xs text-muted-foreground border-t border-border/40">
+                Beneficio estimado: Bruto − IVA − Limpieza
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">

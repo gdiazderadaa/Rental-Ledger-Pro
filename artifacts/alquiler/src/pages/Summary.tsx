@@ -170,14 +170,15 @@ export default function Summary() {
               <CardContent>
                 <div className="space-y-5 mt-1">
                   {Object.entries(summary.byPlatform).map(([platform, stats]) => {
-                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", private: "text-private" };
-                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-private/10" };
-                    const platformBeneficio = stats.net - (summary.byMonth.reduce((s, m) => s + m.cleaningCosts, 0) / summary.reservationCount * stats.count);
+                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", private: "text-private", own: "text-purple-600" };
+                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-private/10", own: "bg-purple-100" };
+                    const labels: Record<string, string> = { booking: "Booking", airbnb: "Airbnb", private: "Privado", own: "Visita Propia" };
+                    const pct = summary.totalNet > 0 ? (stats.net / summary.totalNet * 100) : 0;
                     return (
                       <div key={platform} className="p-4 rounded-xl border bg-card hover:shadow-md transition-shadow">
                         <div className="flex justify-between items-center mb-3">
                           <span className={cn("px-3 py-1 rounded-lg text-sm font-bold uppercase tracking-wider", bgs[platform] || "bg-gray-100", colors[platform] || "text-gray-700")}>
-                            {platform === "private" ? "Privado" : platform.charAt(0).toUpperCase() + platform.slice(1)}
+                            {labels[platform] || platform.charAt(0).toUpperCase() + platform.slice(1)}
                           </span>
                           <span className="text-sm text-muted-foreground font-medium">{stats.count} reservas</span>
                         </div>
@@ -186,14 +187,24 @@ export default function Summary() {
                             <span className="text-muted-foreground">Bruto:</span>
                             <span className="font-medium">{formatCurrency(stats.gross)}</span>
                           </div>
-                          <div className="flex justify-between text-destructive">
-                            <span>IVA (24%):</span>
-                            <span>-{formatCurrency(stats.fees)}</span>
-                          </div>
+                          {stats.fees > 0 && (
+                            <div className="flex justify-between text-destructive">
+                              <span>IVA (24%):</span>
+                              <span>-{formatCurrency(stats.fees)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between font-semibold border-t border-border/50 pt-1 mt-1">
                             <span>Neto:</span>
                             <span>{formatCurrency(stats.net)}</span>
                           </div>
+                          {summary.totalNet > 0 && (
+                            <div className="flex items-center gap-2 mt-2">
+                              <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                                <div className={cn("h-full rounded-full", platform === "booking" ? "bg-booking" : platform === "airbnb" ? "bg-airbnb" : platform === "own" ? "bg-purple-500" : "bg-private")} style={{ width: `${pct}%` }} />
+                              </div>
+                              <span className="text-xs text-muted-foreground font-medium w-10 text-right">{pct.toFixed(1)}%</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );

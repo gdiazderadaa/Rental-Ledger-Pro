@@ -374,7 +374,7 @@ export default function Cleanings() {
               <ArrowDownLeft size={18} className="text-blue-500" />
               Retiradas del bote
             </CardTitle>
-            <Button size="sm" onClick={openWithdrawal} className="gap-1.5 h-8"><Plus size={15} /> Nueva Retirada</Button>
+            <Button size="sm" onClick={openWithdrawal} className="gap-1.5 h-8"><Plus size={15} /><span className="hidden sm:inline">Nueva Retirada</span></Button>
           </CardHeader>
           <CardContent className="p-0">
             {withdrawalsLoading ? (
