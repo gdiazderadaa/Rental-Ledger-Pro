@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable } from "@workspace/db";
-import { eq, and, or, sql } from "drizzle-orm";
+import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable, pricingConfigTable } from "@workspace/db";
+import { eq, and, or, sql, desc } from "drizzle-orm";
 import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
 
@@ -43,7 +43,7 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
   const dateObj = new Date(checkOut);
   const year = dateObj.getFullYear();
   const month = dateObj.getMonth() + 1;
-  const cost = await getCleaningCostFromDB(nights, year);
+  const cost = await getCleaningCostFromDB(nights, checkOut);
 
   await db.insert(cleaningsTable).values({
     date: checkOut,
@@ -281,6 +281,20 @@ router.post("/runway-forecast", async (req, res) => {
   const futureRows = await db.select().from(reservationsTable)
     .where(sql`${reservationsTable.checkOut} > ${today}`);
 
+  // Load pricing configs once for in-memory lookup
+  const pricingConfigs = await db
+    .select()
+    .from(pricingConfigTable)
+    .orderBy(desc(pricingConfigTable.effectiveFrom));
+
+  function getCleaningCostSync(nights: number, checkoutDate: string): number {
+    const config = pricingConfigs.find(c => c.effectiveFrom <= checkoutDate);
+    if (!config) return nights < 15 ? 55 : 75;
+    return nights < config.nightsThreshold
+      ? parseFloat(config.shortStayCost)
+      : parseFloat(config.longStayCost);
+  }
+
   const now = new Date();
   let balance = currentBankBalance - pendingBote;
 
@@ -318,7 +332,7 @@ router.post("/runway-forecast", async (req, res) => {
     const income = monthRes.reduce((s, r) => s + parseFloat(r.netAmount), 0);
     const cleaningCosts = monthRes.reduce((s, r) => {
       const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
-      return s + (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
+      return s + getCleaningCostSync(nights, r.checkOut);
     }, 0);
 
     const netChange = income - cleaningCosts - monthlyExpenses;
