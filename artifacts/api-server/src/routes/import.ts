@@ -2,8 +2,8 @@ import { Router, type IRouter } from "express";
 import multer from "multer";
 import XLSX from "xlsx";
 import { db } from "@workspace/db";
-import { reservationsTable, cleaningsTable } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { reservationsTable, cleaningsTable, withdrawalsTable } from "@workspace/db";
+import { eq, and } from "drizzle-orm";
 
 const router: IRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
@@ -65,11 +65,16 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
   const results = {
     reservationsImported: 0,
     reservationsSkipped: 0,
+    withdrawalsImported: 0,
+    withdrawalsSkipped: 0,
     errors: [] as string[],
   };
 
   const reservationSheets = workbook.SheetNames.filter(
     (n) => !n.toLowerCase().includes("limpieza") && !n.toLowerCase().includes("totales")
+  );
+  const withdrawalSheets = workbook.SheetNames.filter(
+    (n) => n.toLowerCase().includes("limpieza")
   );
 
   for (const sheetName of reservationSheets) {
@@ -172,9 +177,75 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
     }
   }
 
+  // Import withdrawals from "XXXX Limpieza" sheets
+  for (const sheetName of withdrawalSheets) {
+    // Extract year from sheet name e.g. "2025 Limpieza" -> 2025
+    const yearMatch = sheetName.match(/(\d{4})/);
+    if (!yearMatch) continue;
+    const year = parseInt(yearMatch[1]);
+
+    const sheet = workbook.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null }) as (string | number | null)[][];
+
+    // Find date and amount column indices from header
+    if (rows.length < 2) continue;
+    const header = rows[0].map((h) => String(h ?? "").toLowerCase().trim());
+    const dateCol = header.findIndex((h) => h.includes("fecha") || h.includes("date"));
+    const amountCol = header.findIndex((h) => h.includes("retirado") || h.includes("importe") || h.includes("cantidad") || h.includes("amount"));
+
+    if (dateCol === -1 || amountCol === -1) continue;
+
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      const rawDate = row[dateCol];
+      const rawAmount = row[amountCol];
+
+      if (rawDate === null || rawAmount === null) continue;
+      if (typeof rawDate !== "number" || typeof rawAmount !== "number") continue;
+      if (rawAmount <= 0) continue;
+
+      const date = excelDateToISO(rawDate);
+      const dateObj = new Date(date);
+      const month = dateObj.getUTCMonth() + 1;
+
+      try {
+        // Skip if same date and amount already exists
+        const existing = await db.select({ id: withdrawalsTable.id })
+          .from(withdrawalsTable)
+          .where(and(
+            eq(withdrawalsTable.date, date),
+            eq(withdrawalsTable.year, year)
+          ));
+
+        if (existing.length > 0) {
+          results.withdrawalsSkipped++;
+          continue;
+        }
+
+        await db.insert(withdrawalsTable).values({
+          date,
+          amount: rawAmount.toString(),
+          year,
+          month,
+        });
+        results.withdrawalsImported++;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        results.errors.push(`Retirada fila ${i + 1} (${sheetName}): ${msg}`);
+        results.withdrawalsSkipped++;
+      }
+    }
+  }
+
+  const parts = [];
+  if (results.reservationsImported > 0 || results.reservationsSkipped > 0)
+    parts.push(`${results.reservationsImported} reservas importadas, ${results.reservationsSkipped} omitidas`);
+  if (results.withdrawalsImported > 0 || results.withdrawalsSkipped > 0)
+    parts.push(`${results.withdrawalsImported} retiradas importadas, ${results.withdrawalsSkipped} omitidas`);
+
   res.json({
     success: true,
-    message: `Importación completada: ${results.reservationsImported} reservas importadas, ${results.reservationsSkipped} omitidas.`,
+    message: `Importación completada: ${parts.join(" · ")}.`,
     ...results,
   });
 });

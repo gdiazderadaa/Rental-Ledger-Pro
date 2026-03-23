@@ -30,6 +30,8 @@ interface ImportResult {
   message: string;
   reservationsImported: number;
   reservationsSkipped: number;
+  withdrawalsImported: number;
+  withdrawalsSkipped: number;
   errors: string[];
 }
 
@@ -219,7 +221,7 @@ export default function Reservations() {
       queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
     } catch (err) {
-      setImportResult({ message: "Error al importar el archivo.", reservationsImported: 0, reservationsSkipped: 0, errors: [String(err)] });
+      setImportResult({ message: "Error al importar el archivo.", reservationsImported: 0, reservationsSkipped: 0, withdrawalsImported: 0, withdrawalsSkipped: 0, errors: [String(err)] });
       setImportResultOpen(true);
     } finally {
       setImporting(false);
@@ -418,8 +420,18 @@ export default function Reservations() {
               </div>
               <div className="p-3 rounded-lg bg-muted/40 text-center">
                 <div className="text-2xl font-bold text-muted-foreground">{importResult.reservationsSkipped}</div>
-                <div className="text-xs text-muted-foreground mt-1">Filas omitidas</div>
+                <div className="text-xs text-muted-foreground mt-1">Reservas omitidas</div>
               </div>
+              {(importResult.withdrawalsImported > 0 || importResult.withdrawalsSkipped > 0) && (<>
+                <div className="p-3 rounded-lg bg-orange-50 dark:bg-orange-950/20 text-center">
+                  <div className="text-2xl font-bold text-orange-600">{importResult.withdrawalsImported}</div>
+                  <div className="text-xs text-muted-foreground mt-1">Retiradas importadas</div>
+                </div>
+                <div className="p-3 rounded-lg bg-muted/40 text-center">
+                  <div className="text-2xl font-bold text-muted-foreground">{importResult.withdrawalsSkipped}</div>
+                  <div className="text-xs text-muted-foreground mt-1">Retiradas omitidas</div>
+                </div>
+              </>)}
             </div>
             {importResult.errors.length > 0 && (
               <div className="space-y-2">
