@@ -21,12 +21,12 @@ export async function backfillMissingCleanings() {
       const correctCost = await getCleaningCostFromDB(nights, year);
 
       const [existing] = await db
-        .select({ id: cleaningsTable.id, cost: cleaningsTable.cost })
+        .select({ id: cleaningsTable.id, cost: cleaningsTable.cost, isCustomPrice: cleaningsTable.isCustomPrice })
         .from(cleaningsTable)
         .where(eq(cleaningsTable.reservationId, r.id));
 
       if (existing) {
-        if (Math.abs(parseFloat(existing.cost) - correctCost) > 0.001) {
+        if (!existing.isCustomPrice && Math.abs(parseFloat(existing.cost) - correctCost) > 0.001) {
           await db
             .update(cleaningsTable)
             .set({ cost: correctCost.toString() })

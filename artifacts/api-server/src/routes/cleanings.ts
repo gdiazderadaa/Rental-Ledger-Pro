@@ -18,6 +18,7 @@ function mapCleaning(c: typeof cleaningsTable.$inferSelect) {
     notes: c.notes,
     year: c.year,
     month: c.month,
+    isCustomPrice: c.isCustomPrice,
     createdAt: c.createdAt,
   };
 }

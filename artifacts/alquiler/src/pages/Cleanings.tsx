@@ -36,6 +36,7 @@ const cleaningFormSchema = z.object({
   cost: z.coerce.number().min(0),
   cleanerName: z.string().optional(),
   notes: z.string().optional(),
+  isCustomPrice: z.boolean().optional().default(false),
 });
 
 const withdrawalFormSchema = z.object({
@@ -104,41 +105,43 @@ export default function Cleanings() {
 
   // Pricing config modal
   const [pricingOpen, setPricingOpen] = useState(false);
-  const [pricingConfigs, setPricingConfigs] = useState<PricingConfig[]>([]);
+  const [pricingModalYear, setPricingModalYear] = useState(year);
+  const [pricingValues, setPricingValues] = useState({ shortStayCost: 0, longStayCost: 0, nightsThreshold: 15 });
   const [pricingLoading, setPricingLoading] = useState(false);
-  const [editingPricingYear, setEditingPricingYear] = useState<number | null>(null);
-  const [pricingEditValues, setPricingEditValues] = useState({ shortStayCost: 0, longStayCost: 0, nightsThreshold: 15 });
   const [pricingSaving, setPricingSaving] = useState(false);
-  const [addingNewPricing, setAddingNewPricing] = useState(false);
-  const [newPricingYear, setNewPricingYear] = useState(new Date().getFullYear() + 1);
+  const [pricingSaved, setPricingSaved] = useState(false);
 
-  const openPricingModal = async () => {
-    setPricingOpen(true);
+  const loadPricingForYear = async (y: number) => {
     setPricingLoading(true);
-    try { setPricingConfigs(await fetchPricing()); } finally { setPricingLoading(false); }
+    setPricingSaved(false);
+    try {
+      const all: PricingConfig[] = await fetchPricing();
+      const found = all.find(c => c.year === y);
+      setPricingValues(found
+        ? { shortStayCost: found.shortStayCost, longStayCost: found.longStayCost, nightsThreshold: found.nightsThreshold }
+        : { shortStayCost: 55, longStayCost: 75, nightsThreshold: 15 }
+      );
+    } finally { setPricingLoading(false); }
   };
 
-  const startEditPricing = (c: PricingConfig) => {
-    setEditingPricingYear(c.year);
-    setPricingEditValues({ shortStayCost: c.shortStayCost, longStayCost: c.longStayCost, nightsThreshold: c.nightsThreshold });
+  const openPricingModal = () => {
+    setPricingModalYear(year);
+    setPricingOpen(true);
+    loadPricingForYear(year);
   };
 
-  const savePricingEdit = async (year: number) => {
+  const changePricingYear = (delta: number) => {
+    const next = pricingModalYear + delta;
+    setPricingModalYear(next);
+    loadPricingForYear(next);
+  };
+
+  const savePricingModal = async () => {
     setPricingSaving(true);
     try {
-      const updated = await savePricingYear(year, pricingEditValues);
-      setPricingConfigs(prev => prev.map(c => c.year === year ? updated : c));
-      setEditingPricingYear(null);
-    } finally { setPricingSaving(false); }
-  };
-
-  const createNewPricing = async () => {
-    setPricingSaving(true);
-    try {
-      const created = await savePricingYear(newPricingYear, pricingEditValues);
-      setPricingConfigs(prev => [...prev, created].sort((a, b) => a.year - b.year));
-      setAddingNewPricing(false);
-      setEditingPricingYear(null);
+      await savePricingYear(pricingModalYear, pricingValues);
+      setPricingSaved(true);
+      setTimeout(() => setPricingSaved(false), 2000);
     } finally { setPricingSaving(false); }
   };
 
@@ -162,13 +165,13 @@ export default function Cleanings() {
 
   const openCreateCleaning = () => {
     setEditingCleaningId(null);
-    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: 0, cleanerName: "", notes: "" });
+    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: 0, cleanerName: "", notes: "", isCustomPrice: false });
     setCleaningDialogOpen(true);
   };
 
   const openEditCleaning = (c: any) => {
     setEditingCleaningId(c.id);
-    cleaningForm.reset({ date: c.date, cost: c.cost, cleanerName: c.cleanerName || "", notes: c.notes || "" });
+    cleaningForm.reset({ date: c.date, cost: c.cost, cleanerName: c.cleanerName || "", notes: c.notes || "", isCustomPrice: c.isCustomPrice ?? false });
     setCleaningDialogOpen(true);
   };
 
@@ -217,8 +220,8 @@ export default function Cleanings() {
             {[2023, 2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
           </Select>
           <Button variant="outline" onClick={openCreateCleaning} className="gap-2"><Plus size={18} /> Registrar Limpieza</Button>
-          <Button variant="ghost" size="icon" onClick={openPricingModal} title="Configurar precios de limpieza" className="text-muted-foreground hover:text-foreground">
-            <Settings2 size={18} />
+          <Button variant="outline" onClick={openPricingModal} className="gap-2 text-muted-foreground">
+            <Settings2 size={16} /> Tarifas
           </Button>
         </div>
       </div>
@@ -299,7 +302,14 @@ export default function Cleanings() {
                       <TableCell className="text-muted-foreground text-sm">
                         {c.reservationId ? `#${c.reservationId}` : c.cleanerName || "—"}
                       </TableCell>
-                      <TableCell className="text-right font-bold text-orange-600">{formatCurrency(c.cost)}</TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {c.isCustomPrice && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">Personalizado</span>
+                          )}
+                          <span className="font-bold text-orange-600">{formatCurrency(c.cost)}</span>
+                        </div>
+                      </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                           <Button variant="ghost" size="icon" onClick={() => openEditCleaning(c)}><Edit2 size={15} /></Button>
@@ -392,7 +402,18 @@ export default function Cleanings() {
             <Label>Notas</Label>
             <Input {...cleaningForm.register("notes")} placeholder="Detalles adicionales..." />
           </div>
-          <div className="pt-4 flex justify-end gap-3">
+          <label className="flex items-start gap-3 rounded-lg border border-border/60 px-3 py-2.5 cursor-pointer hover:bg-muted/30 transition-colors">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-violet-600"
+              {...cleaningForm.register("isCustomPrice")}
+            />
+            <div>
+              <span className="text-sm font-medium">Precio personalizado</span>
+              <p className="text-xs text-muted-foreground mt-0.5">El precio no se actualizará automáticamente si se cambian las tarifas del año.</p>
+            </div>
+          </label>
+          <div className="pt-2 flex justify-end gap-3">
             <Button type="button" variant="outline" onClick={() => setCleaningDialogOpen(false)}>Cancelar</Button>
             <Button type="submit" disabled={createCleaningMut.isPending || updateCleaningMut.isPending}>
               Guardar Limpieza
@@ -402,103 +423,58 @@ export default function Cleanings() {
       </Dialog>
 
       {/* Pricing config dialog */}
-      <Dialog open={pricingOpen} onOpenChange={setPricingOpen} title="Precios de limpieza por año">
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            El precio se aplica automáticamente según el año del checkout de la reserva.
-          </p>
-          {pricingLoading ? (
-            <div className="py-6 text-center text-sm text-muted-foreground">Cargando...</div>
-          ) : (
-            <div className="border rounded-xl overflow-hidden">
-              {/* Header */}
-              <div className="grid grid-cols-4 gap-2 px-4 py-2 bg-muted/40 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                <div>Año</div><div>Corta (&lt; umbral)</div><div>Larga (≥ umbral)</div><div>Umbral</div>
-              </div>
-              <div className="divide-y divide-border/40">
-                {pricingConfigs.map((c) => (
-                  <div key={c.year} className="px-4 py-3">
-                    {editingPricingYear === c.year ? (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-4 gap-2 items-center">
-                          <span className="font-bold">{c.year}</span>
-                          <div className="relative">
-                            <span className="absolute left-2 top-2 text-muted-foreground text-xs">€</span>
-                            <Input type="number" step="0.01" className="pl-5 h-8 text-sm"
-                              value={pricingEditValues.shortStayCost}
-                              onChange={e => setPricingEditValues(v => ({ ...v, shortStayCost: parseFloat(e.target.value) || 0 }))} />
-                          </div>
-                          <div className="relative">
-                            <span className="absolute left-2 top-2 text-muted-foreground text-xs">€</span>
-                            <Input type="number" step="0.01" className="pl-5 h-8 text-sm"
-                              value={pricingEditValues.longStayCost}
-                              onChange={e => setPricingEditValues(v => ({ ...v, longStayCost: parseFloat(e.target.value) || 0 }))} />
-                          </div>
-                          <Input type="number" className="h-8 text-sm"
-                            value={pricingEditValues.nightsThreshold}
-                            onChange={e => setPricingEditValues(v => ({ ...v, nightsThreshold: parseInt(e.target.value) || 15 }))} />
-                        </div>
-                        <div className="flex gap-2">
-                          <Button size="sm" onClick={() => savePricingEdit(c.year)} disabled={pricingSaving} className="gap-1.5 h-7 text-xs">
-                            <Check size={13} /> Guardar
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => setEditingPricingYear(null)} className="h-7 text-xs">Cancelar</Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-4 gap-2 items-center">
-                        <span className="font-bold">{c.year}</span>
-                        <span className="text-sm">{formatCurrency(c.shortStayCost)}</span>
-                        <span className="text-sm">{formatCurrency(c.longStayCost)}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm text-muted-foreground">{c.nightsThreshold} noches</span>
-                          <Button size="icon" variant="ghost" className="h-6 w-6 ml-auto" onClick={() => startEditPricing(c)}>
-                            <Edit2 size={13} />
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+      <Dialog open={pricingOpen} onOpenChange={setPricingOpen} title="Tarifas de limpieza">
+        <div className="space-y-5">
+          {/* Year navigator */}
+          <div className="flex items-center justify-between bg-muted/40 rounded-xl px-4 py-2">
+            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => changePricingYear(-1)}>
+              <span className="text-lg leading-none">‹</span>
+            </Button>
+            <span className="font-bold text-lg tabular-nums">{pricingModalYear}</span>
+            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => changePricingYear(1)}>
+              <span className="text-lg leading-none">›</span>
+            </Button>
+          </div>
 
-                {/* Add new year */}
-                {addingNewPricing ? (
-                  <div className="px-4 py-3 bg-primary/5 space-y-3">
-                    <div className="grid grid-cols-4 gap-2 items-center">
-                      <Input type="number" className="h-8 text-sm" placeholder="Año"
-                        value={newPricingYear}
-                        onChange={e => setNewPricingYear(parseInt(e.target.value) || new Date().getFullYear())} />
-                      <div className="relative">
-                        <span className="absolute left-2 top-2 text-muted-foreground text-xs">€</span>
-                        <Input type="number" step="0.01" className="pl-5 h-8 text-sm"
-                          value={pricingEditValues.shortStayCost}
-                          onChange={e => setPricingEditValues(v => ({ ...v, shortStayCost: parseFloat(e.target.value) || 0 }))} />
-                      </div>
-                      <div className="relative">
-                        <span className="absolute left-2 top-2 text-muted-foreground text-xs">€</span>
-                        <Input type="number" step="0.01" className="pl-5 h-8 text-sm"
-                          value={pricingEditValues.longStayCost}
-                          onChange={e => setPricingEditValues(v => ({ ...v, longStayCost: parseFloat(e.target.value) || 0 }))} />
-                      </div>
-                      <Input type="number" className="h-8 text-sm"
-                        value={pricingEditValues.nightsThreshold}
-                        onChange={e => setPricingEditValues(v => ({ ...v, nightsThreshold: parseInt(e.target.value) || 15 }))} />
-                    </div>
-                    <div className="flex gap-2">
-                      <Button size="sm" onClick={createNewPricing} disabled={pricingSaving} className="gap-1.5 h-7 text-xs">
-                        <Check size={13} /> Crear
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => setAddingNewPricing(false)} className="h-7 text-xs">Cancelar</Button>
-                    </div>
+          {pricingLoading ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">Cargando...</div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Estancia corta</Label>
+                  <p className="text-[10px] text-muted-foreground/70">Menos de {pricingValues.nightsThreshold} noches</p>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-muted-foreground text-sm">€</span>
+                    <Input type="number" step="0.01" className="pl-7"
+                      value={pricingValues.shortStayCost}
+                      onChange={e => setPricingValues(v => ({ ...v, shortStayCost: parseFloat(e.target.value) || 0 }))} />
                   </div>
-                ) : (
-                  <div className="px-4 py-2">
-                    <Button size="sm" variant="ghost" className="gap-1.5 h-7 text-xs text-muted-foreground w-full"
-                      onClick={() => { setAddingNewPricing(true); setPricingEditValues({ shortStayCost: 55, longStayCost: 75, nightsThreshold: 15 }); }}>
-                      <Plus size={13} /> Añadir año
-                    </Button>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Estancia larga</Label>
+                  <p className="text-[10px] text-muted-foreground/70">{pricingValues.nightsThreshold} noches o más</p>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-muted-foreground text-sm">€</span>
+                    <Input type="number" step="0.01" className="pl-7"
+                      value={pricingValues.longStayCost}
+                      onChange={e => setPricingValues(v => ({ ...v, longStayCost: parseFloat(e.target.value) || 0 }))} />
                   </div>
-                )}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Umbral de noches</Label>
+                <Input type="number" className="w-32"
+                  value={pricingValues.nightsThreshold}
+                  onChange={e => setPricingValues(v => ({ ...v, nightsThreshold: parseInt(e.target.value) || 15 }))} />
+              </div>
+              <p className="text-xs text-muted-foreground bg-muted/30 rounded-lg px-3 py-2">
+                Estas tarifas se aplican automáticamente a nuevas limpiezas. Las existentes con <span className="font-medium text-violet-600">precio personalizado</span> no se verán afectadas.
+              </p>
+              <div className="flex justify-end">
+                <Button onClick={savePricingModal} disabled={pricingSaving} className="gap-2 min-w-28">
+                  {pricingSaved ? <><Check size={15} /> Guardado</> : "Guardar"}
+                </Button>
               </div>
             </div>
           )}

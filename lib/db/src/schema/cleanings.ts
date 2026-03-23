@@ -12,6 +12,7 @@ export const cleaningsTable = pgTable("cleanings", {
   notes: text("notes"),
   year: integer("year").notNull(),
   month: integer("month").notNull(),
+  isCustomPrice: boolean("is_custom_price").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -21,6 +22,7 @@ export const insertCleaningSchema = z.object({
   cleanerName: z.string().nullable().optional(),
   reservationId: z.coerce.number().nullable().optional(),
   notes: z.string().nullable().optional(),
+  isCustomPrice: z.boolean().optional().default(false),
 });
 
 export type InsertCleaning = z.infer<typeof insertCleaningSchema>;
