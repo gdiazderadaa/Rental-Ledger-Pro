@@ -6,9 +6,12 @@ import { z } from "zod";
 
 const router: IRouter = Router();
 
-const CLEANING_COST_SHORT = 55;
-const CLEANING_COST_LONG = 75;
 const LONG_STAY_THRESHOLD = 15;
+
+function getCleaningCost(nights: number, year: number): number {
+  if (year >= 2026) return nights < LONG_STAY_THRESHOLD ? 55 : 75;
+  return nights < LONG_STAY_THRESHOLD ? 50 : 70;
+}
 
 function calcNights(checkIn: string, checkOut: string): number {
   const msPerDay = 1000 * 60 * 60 * 24;
@@ -43,10 +46,10 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
     .where(eq(cleaningsTable.reservationId, reservationId));
   if (existing.length > 0) return;
 
-  const cost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
   const dateObj = new Date(checkOut);
   const year = dateObj.getFullYear();
   const month = dateObj.getMonth() + 1;
+  const cost = getCleaningCost(nights, year);
 
   await db.insert(cleaningsTable).values({
     date: checkOut,
