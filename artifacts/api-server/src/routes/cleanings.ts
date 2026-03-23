@@ -180,6 +180,9 @@ router.post("/cleanings/backfill", async (_req, res) => {
   for (const r of allReservations) {
     if (r.checkOut >= today) continue;
 
+    // Skip if reservation explicitly has 0 cleaning cost (no cleaning needed)
+    if (parseFloat(r.cleaningCost) === 0) continue;
+
     const existing = await db.select({ id: cleaningsTable.id })
       .from(cleaningsTable)
       .where(eq(cleaningsTable.reservationId, r.id));
@@ -189,7 +192,10 @@ router.post("/cleanings/backfill", async (_req, res) => {
     const dateObj = new Date(r.checkOut);
     const year = dateObj.getFullYear();
     const month = dateObj.getMonth() + 1;
-    const cost = await getCleaningCostFromDB(nights, r.checkOut);
+
+    // Use the cost stored on the reservation if available, otherwise use pricing config
+    const resCost = parseFloat(r.cleaningCost);
+    const cost = resCost > 0 ? resCost : await getCleaningCostFromDB(nights, r.checkOut);
 
     await db.insert(cleaningsTable).values({
       date: r.checkOut,
