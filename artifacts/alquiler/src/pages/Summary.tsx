@@ -214,19 +214,9 @@ export default function Summary() {
                 {/* Cleanings summary */}
                 <div className="mt-5 p-4 rounded-xl border bg-orange-50/50 dark:bg-orange-950/20">
                   <p className="text-xs font-semibold text-orange-700 uppercase tracking-wide mb-2">Limpiezas del año</p>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Total costes:</span>
-                      <span className="font-medium text-orange-700">-{formatCurrency(summary.totalCleaningCosts)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">Retirado:</span>
-                      <span className="font-medium">{formatCurrency(summary.totalCleaningPaid)}</span>
-                    </div>
-                    <div className="flex justify-between font-semibold border-t border-orange-200 pt-1 mt-1">
-                      <span className="text-orange-700">Pendiente:</span>
-                      <span className="text-orange-700">{formatCurrency(summary.totalCleaningPending)}</span>
-                    </div>
+                  <div className="flex justify-between text-sm font-semibold">
+                    <span className="text-orange-700">Total del año:</span>
+                    <span className="text-orange-700">-{formatCurrency(summary.totalCleaningCosts)}</span>
                   </div>
                 </div>
               </CardContent>
