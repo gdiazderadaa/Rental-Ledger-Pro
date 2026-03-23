@@ -156,11 +156,17 @@ export default function Forecast() {
                     <span className="font-bold">{formatCurrency(result.currentBankBalance)}</span>
                   </div>
                   <div className="p-4 flex justify-between items-center hover:bg-muted/30 transition-colors">
-                    <span className="text-muted-foreground font-medium">Ingresos Netos del Mes</span>
+                    <div>
+                      <span className="text-muted-foreground font-medium">Ingresos Netos Pendientes</span>
+                      <p className="text-xs text-muted-foreground">Solo reservas con checkout futuro</p>
+                    </div>
                     <span className="font-bold text-primary">+{formatCurrency(result.netIncomeThisMonth)}</span>
                   </div>
                   <div className="p-4 flex justify-between items-center bg-orange-50/50 dark:bg-orange-950/20">
-                    <span className="text-orange-700 dark:text-orange-400 font-medium">Bote Limpieza Pendiente</span>
+                    <div>
+                      <span className="text-orange-700 dark:text-orange-400 font-medium">Bote Limpieza Pendiente</span>
+                      <p className="text-xs text-orange-500/80">Acumulado año − retiradas</p>
+                    </div>
                     <span className="font-bold text-orange-600 dark:text-orange-400">-{formatCurrency(result.pendingCleaningCosts)}</span>
                   </div>
                   {result.monthlyExpenses > 0 && (

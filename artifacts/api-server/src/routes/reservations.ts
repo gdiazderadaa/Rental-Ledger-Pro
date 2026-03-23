@@ -224,20 +224,24 @@ router.post("/balance-forecast", async (req, res) => {
 
   const { currentBankBalance, year, month } = parsed.data;
 
+  const today = new Date().toISOString().split("T")[0];
+
+  // Only count reservations in the requested month/year whose checkout is still in the future
+  // (past checkouts = money already in bank balance)
   const reservationRows = await db.select().from(reservationsTable)
     .where(and(eq(reservationsTable.year, year), eq(reservationsTable.month, month)));
 
-  const allCleanings = await db.select().from(cleaningsTable);
+  const futureReservations = reservationRows.filter(r => r.checkOut > today);
+  const netIncomeThisMonth = futureReservations.reduce((s, r) => s + parseFloat(r.netAmount), 0);
+
+  // Bote pendiente: only cleanings for the selected year minus all withdrawals ever made
+  const yearCleanings = await db.select().from(cleaningsTable)
+    .where(eq(cleaningsTable.year, year));
   const allWithdrawals = await db.select().from(withdrawalsTable);
 
-  const totalCleaningPot = allCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const totalCleaningPot = yearCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
   const totalWithdrawn = allWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingCleaningCosts = Math.max(0, totalCleaningPot - totalWithdrawn);
-
-  let netIncomeThisMonth = 0;
-  for (const r of reservationRows) {
-    netIncomeThisMonth += parseFloat(r.netAmount);
-  }
 
   const projectedBalance = currentBankBalance + netIncomeThisMonth - pendingCleaningCosts;
   const hasSufficientFunds = projectedBalance >= 0;
@@ -250,7 +254,7 @@ router.post("/balance-forecast", async (req, res) => {
     projectedBalance,
     hasSufficientFunds,
     shortfall,
-    details: `Saldo actual: ${currentBankBalance.toFixed(2)}€ + Ingresos netos del mes: ${netIncomeThisMonth.toFixed(2)}€ - Bote limpieza pendiente: ${pendingCleaningCosts.toFixed(2)}€ = ${projectedBalance.toFixed(2)}€`,
+    details: `Saldo actual: ${currentBankBalance.toFixed(2)}€ + Ingresos netos pendientes: ${netIncomeThisMonth.toFixed(2)}€ - Bote limpieza pendiente: ${pendingCleaningCosts.toFixed(2)}€ = ${projectedBalance.toFixed(2)}€`,
   });
 });
 
