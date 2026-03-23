@@ -18,7 +18,7 @@ export async function backfillMissingCleanings() {
       const dateObj = new Date(r.checkOut);
       const year = dateObj.getFullYear();
       const month = dateObj.getMonth() + 1;
-      const correctCost = await getCleaningCostFromDB(nights, year);
+      const correctCost = await getCleaningCostFromDB(nights, r.checkOut);
 
       const [existing] = await db
         .select({ id: cleaningsTable.id, cost: cleaningsTable.cost, isCustomPrice: cleaningsTable.isCustomPrice })

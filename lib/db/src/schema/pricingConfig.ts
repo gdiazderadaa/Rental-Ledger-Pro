@@ -1,9 +1,9 @@
-import { pgTable, serial, integer, numeric, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, numeric, timestamp, integer, date } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 export const pricingConfigTable = pgTable("pricing_config", {
   id: serial("id").primaryKey(),
-  year: integer("year").notNull().unique(),
+  effectiveFrom: date("effective_from").notNull().unique(),
   shortStayCost: numeric("short_stay_cost", { precision: 10, scale: 2 }).notNull(),
   longStayCost: numeric("long_stay_cost", { precision: 10, scale: 2 }).notNull(),
   nightsThreshold: integer("nights_threshold").notNull().default(15),
@@ -11,7 +11,7 @@ export const pricingConfigTable = pgTable("pricing_config", {
 });
 
 export const insertPricingConfigSchema = z.object({
-  year: z.coerce.number().int().min(2020).max(2100),
+  effectiveFrom: z.string().min(1, "Fecha requerida"),
   shortStayCost: z.coerce.number().min(0),
   longStayCost: z.coerce.number().min(0),
   nightsThreshold: z.coerce.number().int().min(1).max(365).default(15),

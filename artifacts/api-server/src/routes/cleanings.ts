@@ -189,7 +189,7 @@ router.post("/cleanings/backfill", async (_req, res) => {
     const dateObj = new Date(r.checkOut);
     const year = dateObj.getFullYear();
     const month = dateObj.getMonth() + 1;
-    const cost = await getCleaningCostFromDB(nights, year);
+    const cost = await getCleaningCostFromDB(nights, r.checkOut);
 
     await db.insert(cleaningsTable).values({
       date: r.checkOut,

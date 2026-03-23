@@ -11,24 +11,40 @@ import { Plus, Trash2, Edit2, Sparkles, ArrowDownLeft, CalendarDays, Settings2, 
 
 interface PricingConfig {
   id: number;
-  year: number;
+  effectiveFrom: string;
   shortStayCost: number;
   longStayCost: number;
   nightsThreshold: number;
 }
+
+type PricingFormValues = { effectiveFrom: string; shortStayCost: number; longStayCost: number; nightsThreshold: number };
 
 async function fetchPricing(): Promise<PricingConfig[]> {
   const res = await fetch("/api/settings/pricing");
   return res.json();
 }
 
-async function savePricingYear(year: number, data: Omit<PricingConfig, "id" | "year">): Promise<PricingConfig> {
-  const res = await fetch(`/api/settings/pricing/${year}`, {
+async function apiCreatePricing(data: PricingFormValues): Promise<PricingConfig> {
+  const res = await fetch("/api/settings/pricing", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) { const e = await res.json(); throw new Error(e.error ?? "Error"); }
+  return res.json();
+}
+
+async function apiUpdatePricing(id: number, data: PricingFormValues): Promise<PricingConfig> {
+  const res = await fetch(`/api/settings/pricing/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ year, ...data }),
+    body: JSON.stringify(data),
   });
   return res.json();
+}
+
+async function apiDeletePricing(id: number): Promise<void> {
+  await fetch(`/api/settings/pricing/${id}`, { method: "DELETE" });
 }
 
 const cleaningFormSchema = z.object({
@@ -105,44 +121,66 @@ export default function Cleanings() {
 
   // Pricing config modal
   const [pricingOpen, setPricingOpen] = useState(false);
-  const [pricingModalYear, setPricingModalYear] = useState(year);
-  const [pricingValues, setPricingValues] = useState({ shortStayCost: 0, longStayCost: 0, nightsThreshold: 15 });
+  const [pricingList, setPricingList] = useState<PricingConfig[]>([]);
   const [pricingLoading, setPricingLoading] = useState(false);
+  const [editingPricingId, setEditingPricingId] = useState<number | "new" | null>(null);
+  const [pricingFormValues, setPricingFormValues] = useState<PricingFormValues>({
+    effectiveFrom: "", shortStayCost: 55, longStayCost: 75, nightsThreshold: 15,
+  });
   const [pricingSaving, setPricingSaving] = useState(false);
-  const [pricingSaved, setPricingSaved] = useState(false);
+  const [pricingError, setPricingError] = useState<string | null>(null);
 
-  const loadPricingForYear = async (y: number) => {
-    setPricingLoading(true);
-    setPricingSaved(false);
-    try {
-      const all: PricingConfig[] = await fetchPricing();
-      const found = all.find(c => c.year === y);
-      setPricingValues(found
-        ? { shortStayCost: found.shortStayCost, longStayCost: found.longStayCost, nightsThreshold: found.nightsThreshold }
-        : { shortStayCost: 55, longStayCost: 75, nightsThreshold: 15 }
-      );
-    } finally { setPricingLoading(false); }
-  };
-
-  const openPricingModal = () => {
-    setPricingModalYear(year);
+  const openPricingModal = async () => {
     setPricingOpen(true);
-    loadPricingForYear(year);
+    setPricingLoading(true);
+    setPricingError(null);
+    setEditingPricingId(null);
+    try { setPricingList(await fetchPricing()); } finally { setPricingLoading(false); }
   };
 
-  const changePricingYear = (delta: number) => {
-    const next = pricingModalYear + delta;
-    setPricingModalYear(next);
-    loadPricingForYear(next);
+  const startEditPricing = (c: PricingConfig) => {
+    setPricingError(null);
+    setEditingPricingId(c.id);
+    setPricingFormValues({ effectiveFrom: c.effectiveFrom, shortStayCost: c.shortStayCost, longStayCost: c.longStayCost, nightsThreshold: c.nightsThreshold });
   };
 
-  const savePricingModal = async () => {
+  const startNewPricing = () => {
+    setPricingError(null);
+    setEditingPricingId("new");
+    const lastConfig = pricingList[pricingList.length - 1];
+    setPricingFormValues({
+      effectiveFrom: "",
+      shortStayCost: lastConfig?.shortStayCost ?? 55,
+      longStayCost: lastConfig?.longStayCost ?? 75,
+      nightsThreshold: lastConfig?.nightsThreshold ?? 15,
+    });
+  };
+
+  const savePricingEdit = async () => {
     setPricingSaving(true);
+    setPricingError(null);
     try {
-      await savePricingYear(pricingModalYear, pricingValues);
-      setPricingSaved(true);
-      setTimeout(() => setPricingSaved(false), 2000);
-    } finally { setPricingSaving(false); }
+      if (editingPricingId === "new") {
+        const created = await apiCreatePricing(pricingFormValues);
+        setPricingList(prev => [...prev, created].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)));
+      } else if (editingPricingId !== null) {
+        const updated = await apiUpdatePricing(editingPricingId, pricingFormValues);
+        setPricingList(prev => prev.map(c => c.id === editingPricingId ? updated : c).sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom)));
+      }
+      setEditingPricingId(null);
+    } catch (e: any) {
+      setPricingError(e.message);
+    } finally {
+      setPricingSaving(false);
+    }
+  };
+
+  const deletePricing = async (id: number) => {
+    if (pricingList.length <= 1) return;
+    if (!window.confirm("¿Eliminar esta tarifa?")) return;
+    await apiDeletePricing(id);
+    setPricingList(prev => prev.filter(c => c.id !== id));
+    if (editingPricingId === id) setEditingPricingId(null);
   };
 
   const [cleaningDialogOpen, setCleaningDialogOpen] = useState(false);
@@ -423,59 +461,119 @@ export default function Cleanings() {
       </Dialog>
 
       {/* Pricing config dialog */}
-      <Dialog open={pricingOpen} onOpenChange={setPricingOpen} title="Tarifas de limpieza">
-        <div className="space-y-5">
-          {/* Year navigator */}
-          <div className="flex items-center justify-between bg-muted/40 rounded-xl px-4 py-2">
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => changePricingYear(-1)}>
-              <span className="text-lg leading-none">‹</span>
-            </Button>
-            <span className="font-bold text-lg tabular-nums">{pricingModalYear}</span>
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => changePricingYear(1)}>
-              <span className="text-lg leading-none">›</span>
-            </Button>
-          </div>
+      <Dialog open={pricingOpen} onOpenChange={setPricingOpen} title="Histórico de tarifas">
+        <div className="space-y-4">
+          <p className="text-xs text-muted-foreground">
+            Cada tarifa aplica desde su fecha de vigencia hasta la siguiente. Puedes añadir un cambio a mitad de año.
+          </p>
 
           {pricingLoading ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">Cargando...</div>
+            <div className="py-6 text-center text-sm text-muted-foreground">Cargando...</div>
           ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Estancia corta</Label>
-                  <p className="text-[10px] text-muted-foreground/70">Menos de {pricingValues.nightsThreshold} noches</p>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-muted-foreground text-sm">€</span>
-                    <Input type="number" step="0.01" className="pl-7"
-                      value={pricingValues.shortStayCost}
-                      onChange={e => setPricingValues(v => ({ ...v, shortStayCost: parseFloat(e.target.value) || 0 }))} />
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs text-muted-foreground">Estancia larga</Label>
-                  <p className="text-[10px] text-muted-foreground/70">{pricingValues.nightsThreshold} noches o más</p>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2.5 text-muted-foreground text-sm">€</span>
-                    <Input type="number" step="0.01" className="pl-7"
-                      value={pricingValues.longStayCost}
-                      onChange={e => setPricingValues(v => ({ ...v, longStayCost: parseFloat(e.target.value) || 0 }))} />
-                  </div>
-                </div>
+            <div className="space-y-2">
+              {/* Header */}
+              <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 px-3 py-1.5 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider bg-muted/40 rounded-lg">
+                <span>Desde</span><span>Corta</span><span>Larga</span><span className="text-right">Umbral</span>
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs text-muted-foreground">Umbral de noches</Label>
-                <Input type="number" className="w-32"
-                  value={pricingValues.nightsThreshold}
-                  onChange={e => setPricingValues(v => ({ ...v, nightsThreshold: parseInt(e.target.value) || 15 }))} />
+
+              <div className="space-y-1">
+                {pricingList.map((c, i) => (
+                  <div key={c.id} className="rounded-lg border border-border/60 overflow-hidden">
+                    {editingPricingId === c.id ? (
+                      <div className="px-3 py-3 space-y-3 bg-muted/20">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label className="text-[10px] text-muted-foreground">Vigente desde</Label>
+                            <Input type="date" className="h-8 text-sm" value={pricingFormValues.effectiveFrom}
+                              onChange={e => setPricingFormValues(v => ({ ...v, effectiveFrom: e.target.value }))} />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[10px] text-muted-foreground">Umbral (noches)</Label>
+                            <Input type="number" className="h-8 text-sm" value={pricingFormValues.nightsThreshold}
+                              onChange={e => setPricingFormValues(v => ({ ...v, nightsThreshold: parseInt(e.target.value) || 15 }))} />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label className="text-[10px] text-muted-foreground">Corta (&lt; umbral) €</Label>
+                            <Input type="number" step="0.01" className="h-8 text-sm" value={pricingFormValues.shortStayCost}
+                              onChange={e => setPricingFormValues(v => ({ ...v, shortStayCost: parseFloat(e.target.value) || 0 }))} />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[10px] text-muted-foreground">Larga (≥ umbral) €</Label>
+                            <Input type="number" step="0.01" className="h-8 text-sm" value={pricingFormValues.longStayCost}
+                              onChange={e => setPricingFormValues(v => ({ ...v, longStayCost: parseFloat(e.target.value) || 0 }))} />
+                          </div>
+                        </div>
+                        {pricingError && <p className="text-xs text-destructive">{pricingError}</p>}
+                        <div className="flex gap-2">
+                          <Button size="sm" onClick={savePricingEdit} disabled={pricingSaving} className="gap-1.5 h-7 text-xs"><Check size={12} /> Guardar</Button>
+                          <Button size="sm" variant="outline" onClick={() => setEditingPricingId(null)} className="h-7 text-xs">Cancelar</Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 px-3 py-2.5 items-center group">
+                        <div>
+                          <span className="text-sm font-medium">{formatDate(c.effectiveFrom)}</span>
+                          {i === pricingList.length - 1 && <span className="ml-2 text-[9px] bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400 px-1.5 py-0.5 rounded font-medium">Actual</span>}
+                        </div>
+                        <span className="text-sm">{formatCurrency(c.shortStayCost)}</span>
+                        <span className="text-sm">{formatCurrency(c.longStayCost)}</span>
+                        <div className="flex items-center gap-1 justify-end">
+                          <span className="text-xs text-muted-foreground mr-1">{c.nightsThreshold}n</span>
+                          <Button variant="ghost" size="icon" className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity" onClick={() => startEditPricing(c)}><Edit2 size={12} /></Button>
+                          <Button variant="ghost" size="icon" className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-destructive hover:bg-destructive/10 disabled:opacity-20"
+                            disabled={pricingList.length <= 1} onClick={() => deletePricing(c.id)}><Trash2 size={12} /></Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+
+                {/* Add new period */}
+                {editingPricingId === "new" ? (
+                  <div className="rounded-lg border border-primary/40 bg-primary/5 px-3 py-3 space-y-3">
+                    <p className="text-xs font-medium text-muted-foreground">Nueva tarifa</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">Vigente desde</Label>
+                        <Input type="date" className="h-8 text-sm" value={pricingFormValues.effectiveFrom}
+                          onChange={e => setPricingFormValues(v => ({ ...v, effectiveFrom: e.target.value }))} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">Umbral (noches)</Label>
+                        <Input type="number" className="h-8 text-sm" value={pricingFormValues.nightsThreshold}
+                          onChange={e => setPricingFormValues(v => ({ ...v, nightsThreshold: parseInt(e.target.value) || 15 }))} />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">Corta (&lt; umbral) €</Label>
+                        <Input type="number" step="0.01" className="h-8 text-sm" value={pricingFormValues.shortStayCost}
+                          onChange={e => setPricingFormValues(v => ({ ...v, shortStayCost: parseFloat(e.target.value) || 0 }))} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-[10px] text-muted-foreground">Larga (≥ umbral) €</Label>
+                        <Input type="number" step="0.01" className="h-8 text-sm" value={pricingFormValues.longStayCost}
+                          onChange={e => setPricingFormValues(v => ({ ...v, longStayCost: parseFloat(e.target.value) || 0 }))} />
+                      </div>
+                    </div>
+                    {pricingError && <p className="text-xs text-destructive">{pricingError}</p>}
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={savePricingEdit} disabled={pricingSaving} className="gap-1.5 h-7 text-xs"><Check size={12} /> Crear</Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingPricingId(null)} className="h-7 text-xs">Cancelar</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={startNewPricing} className="w-full gap-2 h-8 text-xs border-dashed text-muted-foreground">
+                    <Plus size={13} /> Añadir nuevo período
+                  </Button>
+                )}
               </div>
-              <p className="text-xs text-muted-foreground bg-muted/30 rounded-lg px-3 py-2">
-                Estas tarifas se aplican automáticamente a nuevas limpiezas. Las existentes con <span className="font-medium text-violet-600">precio personalizado</span> no se verán afectadas.
+
+              <p className="text-[10px] text-muted-foreground bg-muted/30 rounded-lg px-3 py-2">
+                Las limpiezas con <span className="font-medium text-violet-600">precio personalizado</span> no se ven afectadas por cambios de tarifa.
               </p>
-              <div className="flex justify-end">
-                <Button onClick={savePricingModal} disabled={pricingSaving} className="gap-2 min-w-28">
-                  {pricingSaved ? <><Check size={15} /> Guardado</> : "Guardar"}
-                </Button>
-              </div>
             </div>
           )}
         </div>
