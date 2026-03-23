@@ -1,5 +1,4 @@
 import { pgTable, serial, text, integer, numeric, timestamp, date, boolean } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 export const cleaningsTable = pgTable("cleanings", {
@@ -16,15 +15,8 @@ export const cleaningsTable = pgTable("cleanings", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const insertCleaningSchema = createInsertSchema(cleaningsTable).omit({
-  id: true,
-  createdAt: true,
-  paid: true,
-  paidAt: true,
-  year: true,
-  month: true,
-}).extend({
-  date: z.string(),
+export const insertCleaningSchema = z.object({
+  date: z.string().min(1),
   cost: z.coerce.number().min(0),
   cleanerName: z.string().nullable().optional(),
   reservationId: z.coerce.number().nullable().optional(),
@@ -44,13 +36,8 @@ export const withdrawalsTable = pgTable("withdrawals", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const insertWithdrawalSchema = createInsertSchema(withdrawalsTable).omit({
-  id: true,
-  createdAt: true,
-  year: true,
-  month: true,
-}).extend({
-  date: z.string(),
+export const insertWithdrawalSchema = z.object({
+  date: z.string().min(1),
   amount: z.coerce.number().min(0.01),
   notes: z.string().nullable().optional(),
 });
