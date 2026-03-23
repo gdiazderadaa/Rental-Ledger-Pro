@@ -47,6 +47,7 @@ export default function Reservations() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importResultOpen, setImportResultOpen] = useState(false);
@@ -78,12 +79,14 @@ export default function Reservations() {
 
   const openCreate = () => {
     setEditingId(null);
+    setSaveError(null);
     reset({ platform: "booking", grossAmount: 0, platformFee: 0, cleaningCost: 0, notes: "", guestName: "", checkIn: "", checkOut: "" });
     setDialogOpen(true);
   };
 
   const openEdit = (res: Reservation) => {
     setEditingId(res.id);
+    setSaveError(null);
     reset({
       platform: res.platform,
       guestName: res.guestName,
@@ -98,10 +101,15 @@ export default function Reservations() {
   };
 
   const onSubmit = (data: FormData) => {
+    setSaveError(null);
+    const callbacks = {
+      onSuccess: () => setDialogOpen(false),
+      onError: () => setSaveError("Error al guardar. Comprueba los datos e inténtalo de nuevo."),
+    };
     if (editingId) {
-      updateMut.mutate({ id: editingId, data }, { onSuccess: () => setDialogOpen(false) });
+      updateMut.mutate({ id: editingId, data }, callbacks);
     } else {
-      createMut.mutate({ data }, { onSuccess: () => setDialogOpen(false) });
+      createMut.mutate({ data }, callbacks);
     }
   };
 
@@ -177,6 +185,7 @@ export default function Reservations() {
             </div>
           ) : (
             <>
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader className="bg-muted/30">
                   <TableRow>
@@ -219,7 +228,7 @@ export default function Reservations() {
                       </TableCell>
                       <TableCell className="text-right font-bold text-primary">{formatCurrency(beneficio(r))}</TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex justify-end gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                           <Button variant="ghost" size="icon" onClick={() => openEdit(r)}><Edit2 size={16} /></Button>
                           <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleDelete(r.id)}><Trash2 size={16} /></Button>
                         </div>
@@ -228,6 +237,7 @@ export default function Reservations() {
                   ))}
                 </TableBody>
               </Table>
+              </div>
 
               {/* Totals footer */}
               <div className="border-t bg-muted/20 px-4 py-3 flex flex-wrap gap-6 justify-end text-sm">
@@ -320,7 +330,10 @@ export default function Reservations() {
             <Input {...register("notes")} placeholder="Opcional..." />
           </div>
 
-          <div className="pt-4 flex justify-end gap-3">
+          {saveError && (
+            <p className="text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">{saveError}</p>
+          )}
+          <div className="pt-2 flex justify-end gap-3">
             <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancelar</Button>
             <Button type="submit" disabled={createMut.isPending || updateMut.isPending}>
               {createMut.isPending || updateMut.isPending ? "Guardando..." : "Guardar Reserva"}

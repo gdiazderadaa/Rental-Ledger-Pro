@@ -1,5 +1,4 @@
 import { pgTable, serial, text, integer, numeric, timestamp, date } from "drizzle-orm/pg-core";
-import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 export const reservationsTable = pgTable("reservations", {
@@ -19,14 +18,7 @@ export const reservationsTable = pgTable("reservations", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const insertReservationSchema = createInsertSchema(reservationsTable).omit({
-  id: true,
-  createdAt: true,
-  nights: true,
-  netAmount: true,
-  year: true,
-  month: true,
-}).extend({
+export const insertReservationSchema = z.object({
   platform: z.enum(["booking", "airbnb", "private", "own"]),
   guestName: z.string().min(1),
   checkIn: z.string(),

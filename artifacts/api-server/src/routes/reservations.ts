@@ -87,7 +87,7 @@ router.post("/reservations", async (req, res) => {
 
   const data = parsed.data;
   const nights = calcNights(data.checkIn, data.checkOut);
-  const platformFee = data.platform === "private" ? 0 : data.platformFee;
+  const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
   const checkInDate = new Date(data.checkIn);
   const year = checkInDate.getFullYear();
@@ -126,7 +126,7 @@ router.put("/reservations/:id", async (req, res) => {
 
   const data = parsed.data;
   const nights = calcNights(data.checkIn, data.checkOut);
-  const platformFee = data.platform === "private" ? 0 : data.platformFee;
+  const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
   const checkInDate = new Date(data.checkIn);
   const year = checkInDate.getFullYear();
