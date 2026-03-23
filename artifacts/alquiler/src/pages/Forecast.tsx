@@ -11,15 +11,26 @@ import { cn } from "@/lib/utils";
 
 const formSchema = z.object({
   currentBankBalance: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
+  monthlyExpenses: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
   month: z.coerce.number().min(1).max(12),
   year: z.coerce.number()
 });
 
 type FormData = z.infer<typeof formSchema>;
 
+interface ForecastResult {
+  currentBankBalance: number;
+  netIncomeThisMonth: number;
+  pendingCleaningCosts: number;
+  monthlyExpenses: number;
+  projectedBalance: number;
+  hasSufficientFunds: boolean;
+  shortfall: number;
+}
+
 export default function Forecast() {
   const mutation = useBalanceForecast();
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<ForecastResult | null>(null);
 
   const currentDate = new Date();
 
@@ -27,15 +38,25 @@ export default function Forecast() {
     resolver: zodResolver(formSchema),
     defaultValues: {
       currentBankBalance: 0,
+      monthlyExpenses: 0,
       month: currentDate.getMonth() + 1,
       year: currentDate.getFullYear()
     }
   });
 
   const onSubmit = (data: FormData) => {
-    mutation.mutate({ data }, {
+    mutation.mutate({ data: { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year } }, {
       onSuccess: (res) => {
-        setResult(res);
+        const projected = res.projectedBalance - data.monthlyExpenses;
+        setResult({
+          currentBankBalance: res.currentBankBalance,
+          netIncomeThisMonth: res.netIncomeThisMonth,
+          pendingCleaningCosts: res.pendingCleaningCosts,
+          monthlyExpenses: data.monthlyExpenses,
+          projectedBalance: projected,
+          hasSufficientFunds: projected >= 0,
+          shortfall: projected < 0 ? Math.abs(projected) : 0,
+        });
       }
     });
   };
@@ -57,20 +78,36 @@ export default function Forecast() {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-6">
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
               <div className="space-y-2">
-                <Label className="text-base">Saldo Bancario Actual (€)</Label>
+                <Label className="text-base font-semibold">Saldo Bancario Actual (€)</Label>
                 <div className="relative">
                   <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                  <Input 
-                    type="number" 
-                    step="0.01" 
-                    className="pl-8 h-14 text-lg font-bold" 
-                    placeholder="0.00" 
-                    {...register("currentBankBalance")} 
+                  <Input
+                    type="number"
+                    step="0.01"
+                    className="pl-8 h-14 text-lg font-bold"
+                    placeholder="0.00"
+                    {...register("currentBankBalance")}
                   />
                 </div>
                 {errors.currentBankBalance && <span className="text-sm text-destructive">{errors.currentBankBalance.message}</span>}
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-base font-semibold">Gastos Mensuales Estimados (€)</Label>
+                <p className="text-xs text-muted-foreground">Hipoteca, suministros, comunidad, etc.</p>
+                <div className="relative">
+                  <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    className="pl-8 h-14 text-lg font-bold"
+                    placeholder="0.00"
+                    {...register("monthlyExpenses")}
+                  />
+                </div>
+                {errors.monthlyExpenses && <span className="text-sm text-destructive">{errors.monthlyExpenses.message}</span>}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -83,12 +120,12 @@ export default function Forecast() {
                 <div className="space-y-2">
                   <Label>Año</Label>
                   <Select {...register("year")} className="h-12">
-                    {[2024, 2025, 2026].map(y => <option key={y} value={y}>{y}</option>)}
+                    {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
                   </Select>
                 </div>
               </div>
 
-              <Button type="submit" className="w-full h-14 text-lg gap-2 mt-4" disabled={mutation.isPending}>
+              <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={mutation.isPending}>
                 Calcular Previsión <ArrowRight size={20} />
               </Button>
             </form>
@@ -107,8 +144,8 @@ export default function Forecast() {
                   {formatCurrency(result.projectedBalance)}
                 </div>
                 <p className="mt-4 font-medium text-lg">
-                  {result.hasSufficientFunds 
-                    ? "✓ Fondos suficientes cubiertos" 
+                  {result.hasSufficientFunds
+                    ? "✓ Fondos suficientes"
                     : `⚠️ Faltan ${formatCurrency(result.shortfall)}`}
                 </p>
               </div>
@@ -122,13 +159,22 @@ export default function Forecast() {
                     <span className="text-muted-foreground font-medium">Ingresos Netos del Mes</span>
                     <span className="font-bold text-primary">+{formatCurrency(result.netIncomeThisMonth)}</span>
                   </div>
-                  <div className="p-4 flex justify-between items-center bg-orange-50/50">
-                    <span className="text-orange-700 font-medium">Bote Limpieza Pendiente</span>
-                    <span className="font-bold text-orange-600">-{formatCurrency(result.pendingCleaningCosts)}</span>
+                  <div className="p-4 flex justify-between items-center bg-orange-50/50 dark:bg-orange-950/20">
+                    <span className="text-orange-700 dark:text-orange-400 font-medium">Bote Limpieza Pendiente</span>
+                    <span className="font-bold text-orange-600 dark:text-orange-400">-{formatCurrency(result.pendingCleaningCosts)}</span>
                   </div>
-                </div>
-                <div className="p-4 bg-muted/30 text-sm text-center text-muted-foreground border-t border-border">
-                  {result.details}
+                  {result.monthlyExpenses > 0 && (
+                    <div className="p-4 flex justify-between items-center bg-red-50/50 dark:bg-red-950/20">
+                      <span className="text-red-700 dark:text-red-400 font-medium">Gastos Mensuales</span>
+                      <span className="font-bold text-red-600 dark:text-red-400">-{formatCurrency(result.monthlyExpenses)}</span>
+                    </div>
+                  )}
+                  <div className="p-4 flex justify-between items-center bg-muted/30 border-t-2 border-border">
+                    <span className="font-bold text-foreground">Saldo Proyectado</span>
+                    <span className={cn("font-extrabold text-lg", result.hasSufficientFunds ? "text-emerald-600" : "text-destructive")}>
+                      {formatCurrency(result.projectedBalance)}
+                    </span>
+                  </div>
                 </div>
               </CardContent>
             </Card>
