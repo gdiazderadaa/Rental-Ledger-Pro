@@ -201,8 +201,8 @@ export default function Summary() {
               <CardContent>
                 <div className="space-y-5 mt-1">
                   {Object.entries(summary.byPlatform).map(([platform, stats]) => {
-                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", private: "text-private", own: "text-purple-600" };
-                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-private/10", own: "bg-purple-100" };
+                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", private: "text-emerald-600", own: "text-purple-600" };
+                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-emerald-100", own: "bg-purple-100" };
                     const labels: Record<string, string> = { booking: "Booking", airbnb: "Airbnb", private: "Privado", own: "Visita Propia" };
                     const pct = summary.totalNet > 0 ? (stats.net / summary.totalNet * 100) : 0;
                     const totalCount = Object.values(summary.byPlatform).reduce((s, p) => s + p.count, 0);
@@ -236,7 +236,7 @@ export default function Summary() {
                           {summary.totalNet > 0 && (
                             <div className="flex items-center gap-2 mt-2">
                               <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-                                <div className={cn("h-full rounded-full", platform === "booking" ? "bg-booking" : platform === "airbnb" ? "bg-airbnb" : platform === "own" ? "bg-purple-500" : "bg-private")} style={{ width: `${pct}%` }} />
+                                <div className={cn("h-full rounded-full", platform === "booking" ? "bg-booking" : platform === "airbnb" ? "bg-airbnb" : platform === "own" ? "bg-purple-500" : "bg-emerald-500")} style={{ width: `${pct}%` }} />
                               </div>
                               <span className="text-xs text-muted-foreground font-medium w-10 text-right">{pct.toFixed(1)}%</span>
                             </div>

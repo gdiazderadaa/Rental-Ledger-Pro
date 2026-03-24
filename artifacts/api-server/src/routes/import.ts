@@ -169,18 +169,27 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const month = accountingDate.getUTCMonth() + 1;
 
       try {
-        const existing = await db.select({ id: reservationsTable.id })
-          .from(reservationsTable)
-          .where(
-            and(
-              eq(reservationsTable.guestName, guestName),
-              eq(reservationsTable.checkIn, checkIn),
-              eq(reservationsTable.checkOut, checkOut),
-              eq(reservationsTable.platform, effectivePlatform)
-            )
-          );
+      const existing = await db.select({ id: reservationsTable.id })
+        .from(reservationsTable)
+        .where(
+          and(
+            eq(reservationsTable.guestName, guestName),
+            eq(reservationsTable.checkIn, checkIn),
+            eq(reservationsTable.checkOut, checkOut),
+            eq(reservationsTable.platform, effectivePlatform)
+          )
+        );
+      const existingOwn = effectivePlatform === "own" ? await db.select({ id: reservationsTable.id })
+        .from(reservationsTable)
+        .where(
+          and(
+            eq(reservationsTable.platform, "own"),
+            eq(reservationsTable.checkIn, checkIn),
+            eq(reservationsTable.checkOut, checkOut)
+          )
+        ) : [];
 
-        if (existing.length > 0) {
+        if (existing.length > 0 || existingOwn.length > 0) {
           results.reservationsSkipped++;
           continue;
         }
