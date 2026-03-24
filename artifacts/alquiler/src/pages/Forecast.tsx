@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -85,7 +85,7 @@ export default function Forecast() {
     resolver: zodResolver(forecastSchema),
     defaultValues: {
       currentBankBalance: 0,
-      monthlyExpenses: 0,
+      monthlyExpenses: 670,
       month: currentDate.getMonth() + 1,
       year: currentDate.getFullYear(),
     },
@@ -93,8 +93,20 @@ export default function Forecast() {
 
   const runwayForm = useForm<RunwayForm>({
     resolver: zodResolver(runwaySchema),
-    defaultValues: { currentBankBalance: 0, monthlyExpenses: 0 },
+    defaultValues: { currentBankBalance: 0, monthlyExpenses: 670 },
   });
+
+  useEffect(() => {
+    fetch(`${BASE_URL}api/settings/app`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.monthlyExpenses != null) {
+          forecastForm.setValue("monthlyExpenses", d.monthlyExpenses);
+          runwayForm.setValue("monthlyExpenses", d.monthlyExpenses);
+        }
+      })
+      .catch(() => {});
+  }, [forecastForm, runwayForm]);
 
   const runwayMutation = useMutation({ mutationFn: fetchRunway });
 

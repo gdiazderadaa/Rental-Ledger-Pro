@@ -1,15 +1,25 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useYearSummary } from "@/hooks/use-app-api";
 import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend, ReferenceLine } from "recharts";
 import { Layout } from "@/components/layout/Layout";
 import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+const BASE_URL = import.meta.env.BASE_URL ?? "/";
+
 export default function Summary() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
+  const [monthlyExpenses, setMonthlyExpenses] = useState<number>(670);
+
+  useEffect(() => {
+    fetch(`${BASE_URL}api/settings/app`)
+      .then((r) => r.json())
+      .then((d) => { if (d.monthlyExpenses != null) setMonthlyExpenses(d.monthlyExpenses); })
+      .catch(() => {});
+  }, []);
   const [mode, setMode] = useState<"ytd" | "full">("ytd");
   const isCurrentYear = year === currentYear;
   const useYtd = isCurrentYear && mode === "ytd";
@@ -187,6 +197,13 @@ export default function Summary() {
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <ReferenceLine
+                        y={monthlyExpenses}
+                        stroke="#f59e0b"
+                        strokeWidth={2}
+                        strokeDasharray="6 3"
+                        label={{ value: `Gastos ${formatCurrency(monthlyExpenses)}`, position: "insideTopRight", fill: "#b45309", fontSize: 11, fontWeight: 600 }}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
