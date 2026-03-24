@@ -39,7 +39,6 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
     .where(eq(cleaningsTable.reservationId, reservationId));
   if (existing.length > 0) return;
 
-  // Use provided cost from Excel; if not provided or 0, use pricing defaults
   const cost = (cleaningCost != null && cleaningCost > 0)
     ? cleaningCost
     : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
@@ -130,19 +129,17 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const checkOut = excelDateToISO(checkOutSerial);
       const nights = Math.max(1, Math.round((checkOutSerial - checkInSerial)));
       const grossAmount = typeof row[colIdx.price] === "number" ? (row[colIdx.price] as number) : 0;
-      // "Privado" with 0 income = owner visit (visita propia)
       const effectivePlatform = (platform === "private" && grossAmount === 0) ? "own" : platform;
       const rawFee = typeof row[colIdx.fee] === "number" ? (row[colIdx.fee] as number) : 0;
       const platformFee = effectivePlatform === "private" ? 0 : rawFee;
       const netAmount = grossAmount - platformFee;
       const rawCleaning = typeof row[colIdx.cleaning] === "number" ? (row[colIdx.cleaning] as number) : 0;
-      const cleaningCost = rawCleaning > 0 ? rawCleaning : (nights < 15 ? 55 : 75);
+      const cleaningCost = rawCleaning > 0 ? rawCleaning : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
       const checkInDate = new Date(checkIn);
       const year = checkInDate.getUTCFullYear();
       const month = checkInDate.getUTCMonth() + 1;
 
       try {
-        // Skip if already exists (same guest, dates and platform)
         const existing = await db.select({ id: reservationsTable.id })
           .from(reservationsTable)
           .where(
@@ -183,9 +180,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
     }
   }
 
-  // Import withdrawals from "XXXX Limpieza" sheets
   for (const sheetName of withdrawalSheets) {
-    // Extract year from sheet name e.g. "2025 Limpieza" -> 2025
     const yearMatch = sheetName.match(/(\d{4})/);
     if (!yearMatch) continue;
     const year = parseInt(yearMatch[1]);
@@ -193,7 +188,6 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
     const sheet = workbook.Sheets[sheetName];
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null }) as (string | number | null)[][];
 
-    // Find date and amount column indices from header
     if (rows.length < 2) continue;
     const header = rows[0].map((h) => String(h ?? "").toLowerCase().trim());
     const dateCol = header.findIndex((h) => h.includes("fecha") || h.includes("date"));
@@ -215,7 +209,6 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const month = dateObj.getUTCMonth() + 1;
 
       try {
-        // Skip if same date and amount already exists
         const existing = await db.select({ id: withdrawalsTable.id })
           .from(withdrawalsTable)
           .where(and(

@@ -1,16 +1,11 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable, pricingConfigTable } from "@workspace/db";
-import { eq, and, or, sql, desc } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
-
-function calcNights(checkIn: string, checkOut: string): number {
-  const msPerDay = 1000 * 60 * 60 * 24;
-  return Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / msPerDay);
-}
 
 function mapReservation(r: typeof reservationsTable.$inferSelect) {
   return {
@@ -24,9 +19,9 @@ function mapReservation(r: typeof reservationsTable.$inferSelect) {
     platformFee: parseFloat(r.platformFee),
     netAmount: parseFloat(r.netAmount),
     cleaningCost: parseFloat(r.cleaningCost),
-    notes: r.notes,
     year: r.year,
     month: r.month,
+    notes: r.notes,
     createdAt: r.createdAt,
   };
 }
@@ -61,7 +56,6 @@ router.get("/reservations", async (req, res) => {
 
   let conditions = [];
   if (year) {
-    // Include reservations where check-in OR check-out falls in the requested year
     conditions.push(
       or(
         eq(reservationsTable.year, year),
@@ -109,13 +103,6 @@ router.post("/reservations", async (req, res) => {
   res.status(201).json(mapReservation(row));
 });
 
-router.get("/reservations/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
-  const [row] = await db.select().from(reservationsTable).where(eq(reservationsTable.id, id));
-  if (!row) { res.status(404).json({ error: "Reservation not found" }); return; }
-  res.json(mapReservation(row));
-});
-
 router.put("/reservations/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   const parsed = insertReservationSchema.safeParse(req.body);
@@ -137,13 +124,19 @@ router.put("/reservations/:id", async (req, res) => {
     nights,
     netAmount: netAmount.toString(),
     grossAmount: data.grossAmount.toString(),
-    platformFee: data.platformFee.toString(),
+    platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
     year,
     month,
   }).where(eq(reservationsTable.id, id)).returning();
 
-  if (!row) { res.status(404).json({ error: "Reservation not found" }); return; }
+  if (!row) {
+    res.status(404).json({ error: "Reservation not found" });
+    return;
+  }
+
+  await autoCreateCleaning(row.id, row.checkOut, row.nights);
+
   res.json(mapReservation(row));
 });
 
@@ -163,7 +156,6 @@ router.get("/summary/:year", async (req, res) => {
     rows = rows.filter(r => r.checkOut <= today);
   }
 
-  // Exclude "own" visits from financial income calculations
   const financialRows = rows.filter(r => r.platform !== "own");
 
   const byPlatform: Record<string, { gross: number; fees: number; net: number; count: number }> = {};
@@ -194,18 +186,15 @@ router.get("/summary/:year", async (req, res) => {
     byMonthMap[r.month].byPlatform[r.platform] = (byMonthMap[r.month].byPlatform[r.platform] || 0) + net;
   }
 
-  // Actual cleaning costs from cleaningsTable (source of truth)
   let cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
   if (ytd) cleaningRows = cleaningRows.filter(c => c.date <= today);
   const totalCleaningCosts = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
 
-  // Group actual cleanings by month for accurate chart data
   for (const c of cleaningRows) {
-    if (!byMonthMap[c.month]) byMonthMap[c.month] = { month: c.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0 };
+    if (!byMonthMap[c.month]) byMonthMap[c.month] = { month: c.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0, byPlatform: {} };
     byMonthMap[c.month].cleaningCosts += parseFloat(c.cost);
   }
 
-  // Withdrawals filtered by year
   let withdrawalRows = await db.select().from(withdrawalsTable).where(eq(withdrawalsTable.year, year));
   if (ytd) withdrawalRows = withdrawalRows.filter(w => w.date <= today);
   const totalWithdrawn = withdrawalRows.reduce((s, w) => s + parseFloat(w.amount), 0);
@@ -240,21 +229,19 @@ router.post("/balance-forecast", async (req, res) => {
 
   const today = new Date().toISOString().split("T")[0];
 
-  // Only count reservations in the requested month/year whose checkout is still in the future
-  // (past checkouts = money already in bank balance)
   const reservationRows = await db.select().from(reservationsTable)
     .where(and(eq(reservationsTable.year, year), eq(reservationsTable.month, month)));
 
   const futureReservations = reservationRows.filter(r => r.checkOut > today);
   const netIncomeThisMonth = futureReservations.reduce((s, r) => s + parseFloat(r.netAmount), 0);
 
-  // Bote pendiente: only cleanings for the selected year minus all withdrawals ever made
   const yearCleanings = await db.select().from(cleaningsTable)
     .where(eq(cleaningsTable.year, year));
-  const allWithdrawals = await db.select().from(withdrawalsTable);
+  const yearWithdrawals = await db.select().from(withdrawalsTable)
+    .where(eq(withdrawalsTable.year, year));
 
   const totalCleaningPot = yearCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
-  const totalWithdrawn = allWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
+  const totalWithdrawn = yearWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingCleaningCosts = Math.max(0, totalCleaningPot - totalWithdrawn);
 
   const projectedBalance = currentBankBalance + netIncomeThisMonth - pendingCleaningCosts;
@@ -285,20 +272,17 @@ router.post("/runway-forecast", async (req, res) => {
   const today = new Date().toISOString().split("T")[0];
   const currentYear = new Date().getFullYear();
 
-  // Bote pendiente: solo limpiezas del año en curso menos todas las retiradas
-  // (igual que la previsión mensual)
   const yearCleaningsForRunway = await db.select().from(cleaningsTable)
     .where(eq(cleaningsTable.year, currentYear));
-  const allWithdrawals = await db.select().from(withdrawalsTable);
+  const yearWithdrawalsForRunway = await db.select().from(withdrawalsTable)
+    .where(eq(withdrawalsTable.year, currentYear));
   const currentPot = yearCleaningsForRunway.reduce((s, c) => s + parseFloat(c.cost), 0);
-  const totalWithdrawn = allWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
+  const totalWithdrawn = yearWithdrawalsForRunway.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingBote = Math.max(0, currentPot - totalWithdrawn);
 
-  // All future reservations (checkout > today)
   const futureRows = await db.select().from(reservationsTable)
     .where(sql`${reservationsTable.checkOut} > ${today}`);
 
-  // Load pricing configs once for in-memory lookup
   const pricingConfigs = await db
     .select()
     .from(pricingConfigTable)
@@ -307,84 +291,42 @@ router.post("/runway-forecast", async (req, res) => {
   function getCleaningCostSync(nights: number, checkoutDate: string): number {
     const config = pricingConfigs.find(c => c.effectiveFrom <= checkoutDate);
     if (!config) return nights < 15 ? 55 : 75;
-    return nights < config.nightsThreshold
-      ? parseFloat(config.shortStayCost)
-      : parseFloat(config.longStayCost);
+    return nights < 15 ? parseFloat(config.shortStayCost) : parseFloat(config.longStayCost);
   }
 
-  const now = new Date();
+  const futureByMonth = futureRows.reduce<Record<string, { income: number; cleaningCosts: number; reservationCount: number }>>((acc, r) => {
+    const key = `${r.year}-${r.month}`;
+    if (!acc[key]) acc[key] = { income: 0, cleaningCosts: 0, reservationCount: 0 };
+    acc[key].income += parseFloat(r.netAmount);
+    acc[key].cleaningCosts += getCleaningCostSync(r.nights, r.checkOut);
+    acc[key].reservationCount += 1;
+    return acc;
+  }, {});
+
+  const months = Object.entries(futureByMonth)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, data]) => {
+      const [year, month] = key.split("-").map(Number);
+      const label = new Date(year, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
+      const netChange = data.income - data.cleaningCosts - monthlyExpenses;
+      return { year, month, label, income: data.income, cleaningCosts: data.cleaningCosts, expenses: monthlyExpenses, netChange, runningBalance: 0, hasFunds: false, reservationCount: data.reservationCount };
+    });
+
   let balance = currentBankBalance - pendingBote;
-
-  const months: Array<{
-    year: number;
-    month: number;
-    label: string;
-    income: number;
-    cleaningCosts: number;
-    expenses: number;
-    netChange: number;
-    runningBalance: number;
-    hasFunds: boolean;
-    reservationCount: number;
-  }> = [];
-
-  const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
-  let firstNegativeIdx = -1;
-
-  // Always show from current month through December of the current year
-  const endMonth = 12;
-  const endYear = currentYear;
-  const totalMonths = (endYear - now.getFullYear()) * 12 + (endMonth - now.getMonth());
-
-  for (let i = 0; i < totalMonths; i++) {
-    const date = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    const year = date.getFullYear();
-    const month = date.getMonth() + 1;
-
-    const monthRes = futureRows.filter(r => {
-      const co = new Date(r.checkOut);
-      return co.getFullYear() === year && (co.getMonth() + 1) === month;
-    });
-
-    const income = monthRes.reduce((s, r) => s + parseFloat(r.netAmount), 0);
-    const cleaningCosts = monthRes.reduce((s, r) => {
-      const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
-      return s + getCleaningCostSync(nights, r.checkOut);
-    }, 0);
-
-    const netChange = income - cleaningCosts - monthlyExpenses;
-    balance += netChange;
-
-    const hasFunds = balance >= 0;
-    if (!hasFunds && firstNegativeIdx === -1) firstNegativeIdx = i;
-
-    months.push({
-      year,
-      month,
-      label: `${monthNames[month - 1]} ${year}`,
-      income,
-      cleaningCosts,
-      expenses: monthlyExpenses,
-      netChange,
-      runningBalance: balance,
-      hasFunds,
-      reservationCount: monthRes.length,
-    });
-  }
-
-  const sustainableMonths = firstNegativeIdx === -1 ? months.length : firstNegativeIdx;
-  const runsOutAt = firstNegativeIdx !== -1 ? months[firstNegativeIdx] : null;
+  const enrichedMonths = months.map((m) => {
+    balance += m.netChange;
+    return { ...m, runningBalance: balance, hasFunds: balance >= 0 };
+  });
 
   res.json({
     currentBankBalance,
     pendingBote,
     balanceAfterBote: currentBankBalance - pendingBote,
     monthlyExpenses,
-    months,
-    sustainableMonths,
-    runsOutAt,
+    months: enrichedMonths,
+    sustainableMonths: enrichedMonths.filter(m => m.hasFunds).length,
+    runsOutAt: enrichedMonths.find(m => !m.hasFunds) ?? null,
   });
 });
 
-export { autoCreateCleaning };
 export default router;
