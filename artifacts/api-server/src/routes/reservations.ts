@@ -303,8 +303,9 @@ router.post("/runway-forecast", async (req, res) => {
     return acc;
   }, {});
 
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const month = i + 1;
+  const currentMonth = new Date().getMonth() + 1;
+  const months = Array.from({ length: 12 - currentMonth + 1 }, (_, i) => {
+    const month = currentMonth + i;
     const key = `${currentYear}-${month}`;
     const data = futureByMonth[key] ?? { income: 0, cleaningCosts: 0, reservationCount: 0 };
     const label = new Date(currentYear, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
