@@ -26,6 +26,35 @@ function mapReservation(r: typeof reservationsTable.$inferSelect) {
   };
 }
 
+function isBusinessDay(date: Date) {
+  const day = date.getDay();
+  return day !== 0 && day !== 6;
+}
+
+function nextBusinessDay(date: Date) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + 1);
+  while (!isBusinessDay(d)) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function addBusinessDays(date: Date, days: number) {
+  const d = new Date(date);
+  let remaining = days;
+  while (remaining > 0) {
+    d.setDate(d.getDate() + 1);
+    if (isBusinessDay(d)) remaining--;
+  }
+  return d;
+}
+
+function accountingDateForReservation(platform: string, checkIn: string, checkOut: string) {
+  const inDate = new Date(`${checkIn}T00:00:00Z`);
+  const outDate = new Date(`${checkOut}T00:00:00Z`);
+  if (platform === "booking") return nextBusinessDay(addBusinessDays(outDate, 2));
+  return nextBusinessDay(inDate);
+}
+
 async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
   const today = new Date().toISOString().split("T")[0];
   if (checkOut > today) return;
@@ -83,9 +112,9 @@ router.post("/reservations", async (req, res) => {
   const nights = calcNights(data.checkIn, data.checkOut);
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
-  const checkInDate = new Date(data.checkIn);
-  const year = checkInDate.getFullYear();
-  const month = checkInDate.getMonth() + 1;
+  const accountingDate = accountingDateForReservation(data.platform, data.checkIn, data.checkOut);
+  const year = accountingDate.getUTCFullYear();
+  const month = accountingDate.getUTCMonth() + 1;
 
   const [row] = await db.insert(reservationsTable).values({
     ...data,
@@ -115,9 +144,9 @@ router.put("/reservations/:id", async (req, res) => {
   const nights = calcNights(data.checkIn, data.checkOut);
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
-  const checkInDate = new Date(data.checkIn);
-  const year = checkInDate.getFullYear();
-  const month = checkInDate.getMonth() + 1;
+  const accountingDate = accountingDateForReservation(data.platform, data.checkIn, data.checkOut);
+  const year = accountingDate.getUTCFullYear();
+  const month = accountingDate.getUTCMonth() + 1;
 
   const [row] = await db.update(reservationsTable).set({
     ...data,
@@ -155,6 +184,12 @@ router.get("/summary/:year", async (req, res) => {
   if (ytd) {
     rows = rows.filter(r => r.checkOut <= today);
   }
+
+  rows = rows.filter(r => {
+    const accountingDate = accountingDateForReservation(r.platform, r.checkIn, r.checkOut);
+    const accountingYear = accountingDate.getUTCFullYear();
+    return accountingYear === year && (!ytd || accountingDate.toISOString().slice(0, 10) <= today);
+  });
 
   const financialRows = rows.filter(r => r.platform !== "own");
 

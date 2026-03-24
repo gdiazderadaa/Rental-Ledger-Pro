@@ -30,6 +30,35 @@ function normalizePlatform(raw: string): "booking" | "airbnb" | "private" | null
   return null;
 }
 
+function isBusinessDay(date: Date) {
+  const day = date.getDay();
+  return day !== 0 && day !== 6;
+}
+
+function nextBusinessDay(date: Date) {
+  const d = new Date(date);
+  d.setDate(d.getDate() + 1);
+  while (!isBusinessDay(d)) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+function addBusinessDays(date: Date, days: number) {
+  const d = new Date(date);
+  let remaining = days;
+  while (remaining > 0) {
+    d.setDate(d.getDate() + 1);
+    if (isBusinessDay(d)) remaining--;
+  }
+  return d;
+}
+
+function accountingDateForReservation(platform: "booking" | "airbnb" | "private" | "own", checkIn: string, checkOut: string) {
+  const inDate = new Date(`${checkIn}T00:00:00Z`);
+  const outDate = new Date(`${checkOut}T00:00:00Z`);
+  if (platform === "booking") return nextBusinessDay(addBusinessDays(outDate, 2));
+  return nextBusinessDay(inDate);
+}
+
 async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number, cleaningCost?: number) {
   const today = new Date().toISOString().split("T")[0];
   if (checkOut > today) return;
@@ -135,9 +164,9 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
       const netAmount = grossAmount - platformFee;
       const rawCleaning = typeof row[colIdx.cleaning] === "number" ? (row[colIdx.cleaning] as number) : 0;
       const cleaningCost = rawCleaning > 0 ? rawCleaning : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
-      const checkInDate = new Date(checkIn);
-      const year = checkInDate.getUTCFullYear();
-      const month = checkInDate.getUTCMonth() + 1;
+      const accountingDate = accountingDateForReservation(effectivePlatform, checkIn, checkOut);
+      const year = accountingDate.getUTCFullYear();
+      const month = accountingDate.getUTCMonth() + 1;
 
       try {
         const existing = await db.select({ id: reservationsTable.id })
