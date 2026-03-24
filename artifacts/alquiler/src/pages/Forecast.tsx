@@ -123,6 +123,7 @@ export default function Forecast() {
   };
 
   const months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  const sortedRunwayMonths = runway?.months ? [...runway.months].sort((a, b) => a.year - b.year || a.month - b.month) : [];
 
   return (
     <Layout>
@@ -325,7 +326,7 @@ export default function Forecast() {
                 </CardHeader>
                 <div className="overflow-x-auto">
                   <div className="divide-y divide-border/40 min-w-[420px]">
-                    {runway.months.map((m) => (
+                    {sortedRunwayMonths.map((m) => (
                       <div key={`${m.year}-${m.month}`} className={cn("px-4 py-3 flex items-center justify-between gap-2", !m.hasFunds && "bg-red-50/60 dark:bg-red-950/20")}>
                         <div className="flex items-center gap-3 min-w-[100px]">
                           <span className={cn("w-2 h-2 rounded-full flex-shrink-0", m.hasFunds ? "bg-emerald-500" : "bg-destructive")} />
