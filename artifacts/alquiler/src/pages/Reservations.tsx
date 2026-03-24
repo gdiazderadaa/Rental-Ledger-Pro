@@ -234,12 +234,14 @@ export default function Reservations() {
 
   function sectionTotals(rows: typeof pastRes) {
     const financial = rows.filter(r => r.platform !== "own");
+    const totalLimpieza = rows.reduce((s, r) => s + r.cleaningCost, 0);
+    const totalNeto = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
       bruto: financial.reduce((s, r) => s + r.grossAmount, 0),
       iva: financial.reduce((s, r) => s + r.platformFee, 0),
-      neto: financial.reduce((s, r) => s + r.netAmount, 0),
-      limpieza: financial.reduce((s, r) => s + r.cleaningCost, 0),
-      beneficio: financial.reduce((s, r) => s + beneficio(r), 0),
+      neto: totalNeto,
+      limpieza: totalLimpieza,
+      beneficio: totalNeto - totalLimpieza,
     };
   }
 
