@@ -342,27 +342,42 @@ export default function Forecast() {
                       const netAfterAll = m.income - m.cleaningCosts - m.expenses;
                       return (
                       <div key={`${m.year}-${m.month}`} className={cn("px-4 py-3 space-y-2", !m.hasFunds && "bg-red-50/60 dark:bg-red-950/20")}>
-                        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+                        {/* Mes + Saldo (solo en móvil visible en la primera línea) */}
+                        <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-3 min-w-[100px]">
                             <span className={cn("w-2 h-2 rounded-full flex-shrink-0", m.hasFunds ? "bg-emerald-500" : "bg-destructive")} />
                             <span className="font-semibold text-sm whitespace-nowrap">{m.label}</span>
                           </div>
-                          <div className="md:text-right min-w-[90px]">
-                            <span className={cn("font-bold text-sm whitespace-nowrap", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
+                          <div className="md:hidden text-right min-w-[80px]">
+                            <span className={cn("font-bold text-xs whitespace-nowrap", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
                               {formatCurrency(m.runningBalance)}
                             </span>
                           </div>
                         </div>
+                        
+                        {/* Sumandos: cada uno en su línea en móvil, en línea compartida en desktop */}
                         <div className="flex flex-col md:flex-row md:justify-center md:flex-1 gap-3 text-xs text-muted-foreground">
                           {m.income > 0 && <span className="text-emerald-600 font-medium whitespace-nowrap">+{formatCurrency(m.income)} neto</span>}
                           {m.cleaningCosts > 0 && <span className="text-orange-500 whitespace-nowrap">-{formatCurrency(m.cleaningCosts)} limp.</span>}
                           <span className="text-red-500 whitespace-nowrap">-{formatCurrency(m.expenses)} gastos</span>
                         </div>
+                        
+                        {/* Resultado final */}
                         <div className="flex items-center justify-end gap-2 pr-4 text-xs">
                           <span className="font-bold">=</span>
                           <span className={cn("font-bold", netAfterAll >= 0 ? "text-emerald-600" : "text-destructive")}>
                             {formatCurrency(netAfterAll)}
                           </span>
+                        </div>
+                        
+                        {/* Saldo final (solo visible en desktop) */}
+                        <div className="hidden md:flex items-center justify-between gap-2">
+                          <div className="flex-1" />
+                          <div className="text-right min-w-[90px]">
+                            <span className={cn("font-bold text-sm whitespace-nowrap", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
+                              {formatCurrency(m.runningBalance)}
+                            </span>
+                          </div>
                         </div>
                       </div>
                     );
