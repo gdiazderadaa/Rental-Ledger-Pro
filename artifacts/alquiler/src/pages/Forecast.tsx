@@ -348,7 +348,8 @@ export default function Forecast() {
                             <span className={cn("w-2 h-2 rounded-full flex-shrink-0", m.hasFunds ? "bg-emerald-500" : "bg-destructive")} />
                             <span className="font-semibold text-sm whitespace-nowrap">{m.label}</span>
                           </div>
-                          <div className="md:hidden text-right min-w-[80px]">
+                          <div className="md:hidden text-right">
+                            <p className="text-xs text-muted-foreground">Saldo Final</p>
                             <span className={cn("font-bold text-xs whitespace-nowrap", m.hasFunds ? "text-emerald-600" : "text-destructive")}>
                               {formatCurrency(m.runningBalance)}
                             </span>
@@ -363,11 +364,13 @@ export default function Forecast() {
                         </div>
                         
                         {/* Resultado final */}
-                        <div className="flex items-center justify-end gap-2 pr-4 text-xs">
-                          <span className="font-bold">=</span>
-                          <span className={cn("font-bold", netAfterAll >= 0 ? "text-emerald-600" : "text-destructive")}>
-                            {formatCurrency(netAfterAll)}
-                          </span>
+                        <div className="flex flex-col md:flex-row md:justify-end md:pr-4 gap-2 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold">=</span>
+                            <span className={cn("font-bold", netAfterAll >= 0 ? "text-emerald-600" : "text-destructive")}>
+                              {formatCurrency(netAfterAll)}
+                            </span>
+                          </div>
                         </div>
                         
                         {/* Saldo final (solo visible en desktop) */}
