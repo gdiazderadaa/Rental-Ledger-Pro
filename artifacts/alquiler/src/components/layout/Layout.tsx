@@ -77,7 +77,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 md:ml-72 pt-16 md:pt-0 p-4 md:p-8 w-full max-w-[1600px] mx-auto overflow-x-hidden">
+      <main className="flex-1 md:ml-72 pt-16 md:pt-6 p-4 md:p-8 w-full max-w-[1600px] mx-auto overflow-x-hidden">
         {children}
       </main>
     </div>
