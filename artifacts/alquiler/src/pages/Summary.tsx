@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/u
 import { formatCurrency } from "@/lib/utils";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { Layout } from "@/components/layout/Layout";
-import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles } from "lucide-react";
+import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export default function Summary() {
@@ -127,7 +127,7 @@ export default function Summary() {
                     <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Limpiezas</p>
                     <h3 className="text-2xl font-bold text-orange-600 mt-1">-{formatCurrency(summary.totalCleaningCosts)}</h3>
                   </div>
-                  <div className="p-2 bg-orange-50 text-orange-600 rounded-lg"><PiggyBank size={20} /></div>
+                  <div className="p-2 bg-orange-50 text-orange-600 rounded-lg"><CalendarDays size={20} /></div>
                 </div>
               </CardContent>
             </Card>
@@ -139,7 +139,7 @@ export default function Summary() {
                     <p className="text-white/70 font-medium text-xs uppercase tracking-wide">Beneficio Neto</p>
                     <h3 className="text-2xl font-bold mt-1">{formatCurrency(totalBeneficio)}</h3>
                   </div>
-                  <div className="p-2 bg-white/20 rounded-lg"><Sparkles size={20} /></div>
+                  <div className="p-2 bg-white/20 rounded-lg"><PiggyBank size={20} /></div>
                 </div>
               </CardContent>
             </Card>
