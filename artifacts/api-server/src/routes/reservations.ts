@@ -303,14 +303,14 @@ router.post("/runway-forecast", async (req, res) => {
     return acc;
   }, {});
 
-  const months = Object.entries(futureByMonth)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, data]) => {
-      const [year, month] = key.split("-").map(Number);
-      const label = new Date(year, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
-      const netChange = data.income - data.cleaningCosts - monthlyExpenses;
-      return { year, month, label, income: data.income, cleaningCosts: data.cleaningCosts, expenses: monthlyExpenses, netChange, runningBalance: 0, hasFunds: false, reservationCount: data.reservationCount };
-    });
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const month = i + 1;
+    const key = `${currentYear}-${month}`;
+    const data = futureByMonth[key] ?? { income: 0, cleaningCosts: 0, reservationCount: 0 };
+    const label = new Date(currentYear, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
+    const netChange = data.income - data.cleaningCosts - monthlyExpenses;
+    return { year: currentYear, month, label, income: data.income, cleaningCosts: data.cleaningCosts, expenses: monthlyExpenses, netChange, runningBalance: 0, hasFunds: false, reservationCount: data.reservationCount };
+  });
 
   let balance = currentBankBalance - pendingBote;
   const enrichedMonths = months.map((m) => {
