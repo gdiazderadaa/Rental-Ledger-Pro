@@ -63,6 +63,9 @@ function accountingDateForReservation(platform: string, checkIn: string, checkOu
 }
 
 async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
+  const today = new Date().toISOString().split("T")[0];
+  if (checkOut > today) return;
+
   const existing = await db.select({ id: cleaningsTable.id })
     .from(cleaningsTable)
     .where(eq(cleaningsTable.reservationId, reservationId));
@@ -225,13 +228,26 @@ router.get("/summary/:year", async (req, res) => {
     byMonthMap[r.month].byPlatform[r.platform] = (byMonthMap[r.month].byPlatform[r.platform] || 0) + net;
   }
 
+  // Limpiezas pasadas desde tabla cleanings
   let cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
   if (ytd) cleaningRows = cleaningRows.filter(c => c.date <= today);
-  const totalCleaningCosts = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
+  let totalCleaningCosts = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
 
   for (const c of cleaningRows) {
     if (!byMonthMap[c.month]) byMonthMap[c.month] = { month: c.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0, byPlatform: {} };
     byMonthMap[c.month].cleaningCosts += parseFloat(c.cost);
+  }
+
+  // Limpiezas futuras desde reservas (no creadas en tabla cleanings)
+  for (const r of rows) {
+    const checkOut = r.checkOut;
+    // Solo incluir si es futuro (no tiene fila en cleanings)
+    if (checkOut > today) {
+      const cleaningCost = parseFloat(r.cleaningCost);
+      totalCleaningCosts += cleaningCost;
+      if (!byMonthMap[r.month]) byMonthMap[r.month] = { month: r.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0, byPlatform: {} };
+      byMonthMap[r.month].cleaningCosts += cleaningCost;
+    }
   }
 
   let withdrawalRows = await db.select().from(withdrawalsTable).where(eq(withdrawalsTable.year, year));
