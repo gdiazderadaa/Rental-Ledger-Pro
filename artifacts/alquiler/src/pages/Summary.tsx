@@ -64,6 +64,37 @@ export default function Summary() {
     return totalExpenses;
   };
 
+  const getExpenseForMonth = (monthNum: number) => {
+    if (!expensesConfig.length) return 0;
+    const targetDate = new Date(year, monthNum - 1, 1).toISOString().split("T")[0];
+    const sorted = [...expensesConfig].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const config = sorted[i];
+      if (config.effectiveFrom <= targetDate) {
+        return config.monthlyAmount;
+      }
+    }
+    
+    return 0;
+  };
+
+  const averageMonthlyExpense = () => {
+    const currentMonth = new Date().getMonth() + 1;
+    const startMonth = useYtd ? 1 : currentMonth;
+    const endMonth = useYtd ? currentMonth : 12;
+    
+    let total = 0;
+    let count = 0;
+    
+    for (let m = startMonth; m <= endMonth; m++) {
+      total += getExpenseForMonth(m);
+      count++;
+    }
+    
+    return count > 0 ? total / count : 0;
+  };
+
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
   const chartData = summary?.byMonth.map(m => ({
@@ -252,6 +283,15 @@ export default function Summary() {
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      {averageMonthlyExpense() > 0 && (
+                        <ReferenceLine
+                          y={averageMonthlyExpense()}
+                          stroke="#f59e0b"
+                          strokeWidth={2}
+                          strokeDasharray="6 3"
+                          label={{ value: `Gastos ${formatCurrency(averageMonthlyExpense())}`, position: "insideTopRight", fill: "#b45309", fontSize: 11, fontWeight: 600 }}
+                        />
+                      )}
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
