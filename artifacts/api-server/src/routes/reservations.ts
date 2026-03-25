@@ -63,9 +63,6 @@ function accountingDateForReservation(platform: string, checkIn: string, checkOu
 }
 
 async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
-  const today = new Date().toISOString().split("T")[0];
-  if (checkOut > today) return;
-
   const existing = await db.select({ id: cleaningsTable.id })
     .from(cleaningsTable)
     .where(eq(cleaningsTable.reservationId, reservationId));
