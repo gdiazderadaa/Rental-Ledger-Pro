@@ -26,6 +26,13 @@ function mapReservation(r: typeof reservationsTable.$inferSelect) {
   };
 }
 
+function calcNights(checkIn: string, checkOut: string): number {
+  const inDate = new Date(`${checkIn}T00:00:00Z`);
+  const outDate = new Date(`${checkOut}T00:00:00Z`);
+  const nights = Math.round((outDate.getTime() - inDate.getTime()) / (1000 * 60 * 60 * 24));
+  return Math.max(1, nights);
+}
+
 function isBusinessDay(date: Date) {
   const day = date.getUTCDay();
   return day !== 0 && day !== 6;
