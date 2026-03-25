@@ -239,10 +239,11 @@ router.get("/summary/:year", async (req, res) => {
   }
 
   // Limpiezas futuras desde reservas (no creadas en tabla cleanings)
+  const reservationIdsInCleanings = new Set(cleaningRows.map(c => c.reservationId));
   for (const r of rows) {
     const checkOut = r.checkOut;
-    // Solo incluir si es futuro (no tiene fila en cleanings)
-    if (checkOut > today) {
+    // Solo incluir si es futuro Y no está en tabla cleanings
+    if (checkOut > today && !reservationIdsInCleanings.has(r.id) && r.platform !== "own") {
       const cleaningCost = parseFloat(r.cleaningCost);
       totalCleaningCosts += cleaningCost;
       if (!byMonthMap[r.month]) byMonthMap[r.month] = { month: r.month, gross: 0, fees: 0, net: 0, cleaningCosts: 0, reservationCount: 0, byPlatform: {} };
