@@ -102,6 +102,7 @@ export default function Summary() {
     booking: m.byPlatform?.booking || 0,
     airbnb: m.byPlatform?.airbnb || 0,
     private: m.byPlatform?.private || 0,
+    expenses: getExpenseForMonth(m.month),
   })) || [];
 
   const totalGastos = calculatePeriodExpenses();
@@ -283,15 +284,7 @@ export default function Summary() {
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      {averageMonthlyExpense() > 0 && (
-                        <ReferenceLine
-                          y={averageMonthlyExpense()}
-                          stroke="#f59e0b"
-                          strokeWidth={2}
-                          strokeDasharray="6 3"
-                          label={{ value: `Gastos ${formatCurrency(averageMonthlyExpense())}`, position: "insideTopRight", fill: "#b45309", fontSize: 11, fontWeight: 600 }}
-                        />
-                      )}
+                      <Bar dataKey="expenses" fill="none" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
