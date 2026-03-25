@@ -4,26 +4,71 @@ import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/u
 import { formatCurrency } from "@/lib/utils";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend, ReferenceLine } from "recharts";
 import { Layout } from "@/components/layout/Layout";
-import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles } from "lucide-react";
+import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
+
+interface ExpensesConfig {
+  id: number;
+  effectiveFrom: string;
+  monthlyAmount: number;
+}
 
 export default function Summary() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [monthlyExpenses, setMonthlyExpenses] = useState<number>(670);
+  const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
+  const [mode, setMode] = useState<"ytd" | "full">("ytd");
+  const isCurrentYear = year === currentYear;
+  const useYtd = isCurrentYear && mode === "ytd";
+  const { data: summary, isLoading, error } = useYearSummary(year, useYtd);
 
   useEffect(() => {
     fetch(`${BASE_URL}api/settings/app`)
       .then((r) => r.json())
       .then((d) => { if (d.monthlyExpenses != null) setMonthlyExpenses(d.monthlyExpenses); })
       .catch(() => {});
+
+    fetch(`${BASE_URL}api/settings/expenses`)
+      .then((r) => r.json())
+      .then((d) => setExpensesConfig(d))
+      .catch(() => {});
   }, []);
-  const [mode, setMode] = useState<"ytd" | "full">("ytd");
-  const isCurrentYear = year === currentYear;
-  const useYtd = isCurrentYear && mode === "ytd";
-  const { data: summary, isLoading, error } = useYearSummary(year, useYtd);
+
+  const calculatePeriodExpenses = () => {
+    if (!expensesConfig.length) return 0;
+
+    const today = new Date();
+    const startOfYear = new Date(year, 0, 1);
+    const endOfYear = new Date(year, 11, 31);
+    const endDate = useYtd ? today : endOfYear;
+
+    let totalExpenses = 0;
+
+    // Sort by date
+    const sorted = [...expensesConfig].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+
+    for (let i = 0; i < sorted.length; i++) {
+      const current = sorted[i];
+      const next = sorted[i + 1];
+      const periodStart = new Date(current.effectiveFrom);
+      const periodEnd = next ? new Date(next.effectiveFrom) : endDate;
+
+      // Calculate overlap with year/YTD range
+      const actualStart = new Date(Math.max(periodStart.getTime(), startOfYear.getTime()));
+      const actualEnd = new Date(Math.min(periodEnd.getTime(), endDate.getTime()));
+
+      if (actualStart < actualEnd) {
+        const monthsDiff = (actualEnd.getFullYear() - actualStart.getFullYear()) * 12 + 
+                          (actualEnd.getMonth() - actualStart.getMonth()) + 1;
+        totalExpenses += (monthsDiff * current.monthlyAmount);
+      }
+    }
+
+    return totalExpenses;
+  };
 
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -34,7 +79,9 @@ export default function Summary() {
     private: m.byPlatform?.private || 0,
   })) || [];
 
+  const totalGastos = calculatePeriodExpenses();
   const totalBeneficio = summary ? summary.totalNet - summary.totalCleaningCosts : 0;
+  const totalBalance = totalBeneficio - totalGastos;
 
   return (
     <Layout>
@@ -93,7 +140,7 @@ export default function Summary() {
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
 
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
             <Card className="bg-gradient-to-br from-primary to-primary/90 text-primary-foreground shadow-lg shadow-primary/20 border-0">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
@@ -142,12 +189,24 @@ export default function Summary() {
               </CardContent>
             </Card>
 
+            <Card className="hover:shadow-md transition-shadow">
+              <CardContent className="p-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos</p>
+                    <h3 className="text-2xl font-bold text-amber-600 mt-1">-{formatCurrency(totalGastos)}</h3>
+                  </div>
+                  <div className="p-2 bg-amber-50 text-amber-600 rounded-lg"><Zap size={20} /></div>
+                </div>
+              </CardContent>
+            </Card>
+
             <Card className="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-lg shadow-emerald-500/20 border-0">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-white/70 font-medium text-xs uppercase tracking-wide">Beneficio Neto</p>
-                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(totalBeneficio)}</h3>
+                    <p className="text-white/70 font-medium text-xs uppercase tracking-wide">Balance Neto</p>
+                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(totalBalance)}</h3>
                   </div>
                   <div className="p-2 bg-white/20 rounded-lg"><PiggyBank size={20} /></div>
                 </div>
@@ -165,8 +224,10 @@ export default function Summary() {
             <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">Neto {formatCurrency(summary.totalNet)}</span>
             <span className="text-muted-foreground">−</span>
             <span className="px-3 py-1 bg-orange-50 text-orange-700 rounded-full font-medium">Limpieza {formatCurrency(summary.totalCleaningCosts)}</span>
+            <span className="text-muted-foreground">−</span>
+            <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full font-medium">Gastos {formatCurrency(totalGastos)}</span>
             <span className="text-muted-foreground">=</span>
-            <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full font-bold">Beneficio {formatCurrency(totalBeneficio)}</span>
+            <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full font-bold">Balance {formatCurrency(totalBalance)}</span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

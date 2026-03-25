@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { pricingConfigTable, insertPricingConfigSchema, appSettingsTable, updateAppSettingsSchema } from "@workspace/db";
+import { pricingConfigTable, insertPricingConfigSchema, appSettingsTable, updateAppSettingsSchema, expensesConfigTable, insertExpensesConfigSchema } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { asc } from "drizzle-orm";
 
@@ -13,6 +13,15 @@ function mapConfig(c: typeof pricingConfigTable.$inferSelect) {
     shortStayCost: parseFloat(c.shortStayCost),
     longStayCost: parseFloat(c.longStayCost),
     nightsThreshold: c.nightsThreshold,
+    createdAt: c.createdAt,
+  };
+}
+
+function mapExpensesConfig(c: typeof expensesConfigTable.$inferSelect) {
+  return {
+    id: c.id,
+    effectiveFrom: c.effectiveFrom,
+    monthlyAmount: parseFloat(c.monthlyAmount),
     createdAt: c.createdAt,
   };
 }
@@ -87,6 +96,75 @@ router.put("/settings/pricing/:id", async (req, res) => {
 router.delete("/settings/pricing/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   await db.delete(pricingConfigTable).where(eq(pricingConfigTable.id, id));
+  res.status(204).send();
+});
+
+router.get("/settings/expenses", async (_req, res) => {
+  const rows = await db
+    .select()
+    .from(expensesConfigTable)
+    .orderBy(asc(expensesConfigTable.effectiveFrom));
+  res.json(rows.map(mapExpensesConfig));
+});
+
+router.post("/settings/expenses", async (req, res) => {
+  const parsed = insertExpensesConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const data = parsed.data;
+  const [existing] = await db
+    .select({ id: expensesConfigTable.id })
+    .from(expensesConfigTable)
+    .where(eq(expensesConfigTable.effectiveFrom, data.effectiveFrom));
+
+  if (existing) {
+    res.status(409).json({ error: "Ya existe una configuración de gastos para esa fecha" });
+    return;
+  }
+
+  const [row] = await db
+    .insert(expensesConfigTable)
+    .values({
+      effectiveFrom: data.effectiveFrom,
+      monthlyAmount: data.monthlyAmount.toString(),
+    })
+    .returning();
+
+  res.status(201).json(mapExpensesConfig(row));
+});
+
+router.put("/settings/expenses/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const parsed = insertExpensesConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const data = parsed.data;
+  const [row] = await db
+    .update(expensesConfigTable)
+    .set({
+      effectiveFrom: data.effectiveFrom,
+      monthlyAmount: data.monthlyAmount.toString(),
+    })
+    .where(eq(expensesConfigTable.id, id))
+    .returning();
+
+  if (!row) {
+    res.status(404).json({ error: "Configuración de gastos no encontrada" });
+    return;
+  }
+
+  res.json(mapExpensesConfig(row));
+});
+
+router.delete("/settings/expenses/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  await db.delete(expensesConfigTable).where(eq(expensesConfigTable.id, id));
   res.status(204).send();
 });
 
