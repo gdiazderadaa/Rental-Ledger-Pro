@@ -12,6 +12,9 @@ import { Reservation } from "@workspace/api-client-react/src/generated/api.schem
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
 const IVA_RATE = 0.24;
+const LONG_STAY_THRESHOLD = 15;
+const CLEANING_COST_SHORT = 55;
+const CLEANING_COST_LONG = 75;
 
 const formSchema = z.object({
   platform: z.enum(["booking", "airbnb", "private", "own"]),
@@ -145,6 +148,8 @@ export default function Reservations() {
 
   const watchedPlatform = useWatch({ control, name: "platform" });
   const watchedGross = useWatch({ control, name: "grossAmount" });
+  const watchedCheckIn = useWatch({ control, name: "checkIn" });
+  const watchedCheckOut = useWatch({ control, name: "checkOut" });
 
   useEffect(() => {
     const gross = Number(watchedGross) || 0;
@@ -154,6 +159,26 @@ export default function Reservations() {
       setValue("platformFee", 0);
     }
   }, [watchedGross, watchedPlatform, setValue]);
+
+  useEffect(() => {
+    // Auto-calculate cleaning cost for future stays
+    if (watchedCheckIn && watchedCheckOut) {
+      const checkOutDate = new Date(`${watchedCheckOut}T00:00:00Z`);
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      
+      // Only auto-calculate for future stays (checkout > today)
+      if (checkOutDate > today) {
+        const checkInDate = new Date(`${watchedCheckIn}T00:00:00Z`);
+        const nights = Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)));
+        const defaultCost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+        // Only update if it's a new reservation or the cost looks like a default value
+        if (!editingId) {
+          setValue("cleaningCost", defaultCost);
+        }
+      }
+    }
+  }, [watchedCheckIn, watchedCheckOut, editingId, setValue]);
 
   useEffect(() => {
     if (watchedPlatform === "own") {
