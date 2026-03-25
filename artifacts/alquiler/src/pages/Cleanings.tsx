@@ -327,7 +327,7 @@ export default function Cleanings() {
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex justify-end gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
                           <Button variant="ghost" size="icon" onClick={() => openEditCleaning(c)}><Edit2 size={15} /></Button>
                           <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => handleDeleteCleaning(c.id)}><Trash2 size={15} /></Button>
                         </div>
