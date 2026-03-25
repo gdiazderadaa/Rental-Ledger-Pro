@@ -31,14 +31,14 @@ function normalizePlatform(raw: string): "booking" | "airbnb" | "private" | null
 }
 
 function isBusinessDay(date: Date) {
-  const day = date.getDay();
+  const day = date.getUTCDay();
   return day !== 0 && day !== 6;
 }
 
 function nextBusinessDay(date: Date) {
   const d = new Date(date);
-  d.setDate(d.getDate() + 1);
-  while (!isBusinessDay(d)) d.setDate(d.getDate() + 1);
+  d.setUTCDate(d.getUTCDate() + 1);
+  while (!isBusinessDay(d)) d.setUTCDate(d.getUTCDate() + 1);
   return d;
 }
 
@@ -46,7 +46,7 @@ function addBusinessDays(date: Date, days: number) {
   const d = new Date(date);
   let remaining = days;
   while (remaining > 0) {
-    d.setDate(d.getDate() + 1);
+    d.setUTCDate(d.getUTCDate() + 1);
     if (isBusinessDay(d)) remaining--;
   }
   return d;
