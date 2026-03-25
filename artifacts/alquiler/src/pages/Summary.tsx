@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useYearSummary } from "@/hooks/use-app-api";
 import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend, ReferenceLine } from "recharts";
+import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { Layout } from "@/components/layout/Layout";
 import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -265,7 +265,7 @@ export default function Summary() {
               <CardContent>
                 <div className="h-[350px] w-full mt-2">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                    <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                       <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748B', fontSize: 12 }} dy={10} />
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748B', fontSize: 12 }} tickFormatter={(val) => `€${val}`} />
@@ -274,18 +274,18 @@ export default function Summary() {
                         contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
                         formatter={(value: number, name: string) => [
                           formatCurrency(value),
-                          name === "booking" ? "Booking" : name === "airbnb" ? "Airbnb" : "Privado"
+                          name === "booking" ? "Booking" : name === "airbnb" ? "Airbnb" : name === "private" ? "Privado" : "Gastos"
                         ]}
                       />
                       <Legend
-                        formatter={(value) => value === "booking" ? "Booking" : value === "airbnb" ? "Airbnb" : "Privado"}
+                        formatter={(value) => value === "booking" ? "Booking" : value === "airbnb" ? "Airbnb" : value === "private" ? "Privado" : "Gastos"}
                         wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
                       />
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="expenses" fill="none" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" isAnimationActive={false} />
-                    </BarChart>
+                      <Line type="monotone" dataKey="expenses" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} yAxisId="left" />
+                    </ComposedChart>
                   </ResponsiveContainer>
                 </div>
               </CardContent>
