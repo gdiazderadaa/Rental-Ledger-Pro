@@ -12,7 +12,8 @@ export async function backfillMissingCleanings() {
     let corrected = 0;
 
     for (const r of allReservations) {
-      if (r.checkOut >= today) continue;
+      // Solo procesar reservas pasadas (no futuras)
+      if (r.checkOut > today) continue;
 
       const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
       const dateObj = new Date(r.checkOut);
