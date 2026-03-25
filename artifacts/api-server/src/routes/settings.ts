@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { pricingConfigTable, insertPricingConfigSchema, appSettingsTable, updateAppSettingsSchema, expensesConfigTable, insertExpensesConfigSchema } from "@workspace/db";
+import { pricingConfigTable, insertPricingConfigSchema, expensesConfigTable, insertExpensesConfigSchema } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { asc } from "drizzle-orm";
 
@@ -166,33 +166,6 @@ router.delete("/settings/expenses/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   await db.delete(expensesConfigTable).where(eq(expensesConfigTable.id, id));
   res.status(204).send();
-});
-
-router.get("/settings/app", async (_req, res) => {
-  let [row] = await db.select().from(appSettingsTable).limit(1);
-  if (!row) {
-    [row] = await db.insert(appSettingsTable).values({ monthlyExpenses: "670" }).returning();
-  }
-  res.json({ monthlyExpenses: parseFloat(row.monthlyExpenses) });
-});
-
-router.put("/settings/app", async (req, res) => {
-  const parsed = updateAppSettingsSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.flatten() });
-    return;
-  }
-
-  let [row] = await db.select().from(appSettingsTable).limit(1);
-  if (!row) {
-    [row] = await db.insert(appSettingsTable).values({ monthlyExpenses: parsed.data.monthlyExpenses.toString() }).returning();
-  } else {
-    [row] = await db.update(appSettingsTable)
-      .set({ monthlyExpenses: parsed.data.monthlyExpenses.toString() })
-      .where(eq(appSettingsTable.id, row.id))
-      .returning();
-  }
-  res.json({ monthlyExpenses: parseFloat(row.monthlyExpenses) });
 });
 
 export default router;

@@ -7,14 +7,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Settings as SettingsIcon, Save, CheckCircle2, Plus, Edit2, Trash2 } from "lucide-react";
+import { Settings as SettingsIcon, Plus, Edit2, Trash2 } from "lucide-react";
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
-
-const appSettingsSchema = z.object({
-  monthlyExpenses: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
-});
-type AppSettingsFormValues = z.infer<typeof appSettingsSchema>;
 
 const expensesConfigSchema = z.object({
   effectiveFrom: z.string().min(1, "Fecha requerida"),
@@ -29,31 +24,14 @@ interface ExpensesConfig {
 }
 
 export default function Settings() {
-  const [appSaved, setAppSaved] = useState(false);
-  const [appLoading, setAppLoading] = useState(true);
   const [expenses, setExpenses] = useState<ExpensesConfig[]>([]);
   const [expensesLoading, setExpensesLoading] = useState(true);
   const [editingId, setEditingId] = useState<number | null>(null);
-
-  const appForm = useForm<AppSettingsFormValues>({
-    resolver: zodResolver(appSettingsSchema),
-    defaultValues: { monthlyExpenses: 670 },
-  });
 
   const expensesForm = useForm<ExpensesConfigFormValues>({
     resolver: zodResolver(expensesConfigSchema),
     defaultValues: { effectiveFrom: "", monthlyAmount: 0 },
   });
-
-  useEffect(() => {
-    fetch(`${BASE_URL}api/settings/app`)
-      .then((r) => r.json())
-      .then((data) => {
-        appForm.reset({ monthlyExpenses: data.monthlyExpenses });
-        setAppLoading(false);
-      })
-      .catch(() => setAppLoading(false));
-  }, [appForm]);
 
   useEffect(() => {
     loadExpenses();
@@ -70,18 +48,6 @@ export default function Settings() {
       console.error(err);
     } finally {
       setExpensesLoading(false);
-    }
-  };
-
-  const onAppSubmit = async (values: AppSettingsFormValues) => {
-    const res = await fetch(`${BASE_URL}api/settings/app`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-    });
-    if (res.ok) {
-      setAppSaved(true);
-      setTimeout(() => setAppSaved(false), 2500);
     }
   };
 
@@ -142,54 +108,6 @@ export default function Settings() {
       </div>
 
       <div className="max-w-2xl space-y-6">
-        {/* Gastos Mensuales Fijos */}
-        <Card className="shadow-sm">
-          <CardHeader className="bg-muted/30 border-b pb-4">
-            <CardTitle className="flex items-center gap-2 text-base">
-              Gastos Mensuales Fijos
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-6">
-            {appLoading ? (
-              <p className="text-muted-foreground text-sm">Cargando...</p>
-            ) : (
-              <form onSubmit={appForm.handleSubmit(onAppSubmit)} className="space-y-6">
-                <div className="space-y-2">
-                  <Label className="text-base font-semibold">Gastos mensuales fijos (€)</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Hipoteca, suministros, comunidad, etc. Se usará como valor por defecto en la Previsión de Saldo y como referencia en el gráfico mensual.
-                  </p>
-                  <div className="relative">
-                    <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      className="pl-8 h-12 text-lg font-bold"
-                      placeholder="670.00"
-                      {...appForm.register("monthlyExpenses")}
-                    />
-                  </div>
-                  {appForm.formState.errors.monthlyExpenses && (
-                    <span className="text-sm text-destructive">{appForm.formState.errors.monthlyExpenses.message}</span>
-                  )}
-                </div>
-
-                <Button type="submit" className="w-full h-11 text-base font-semibold" disabled={appForm.formState.isSubmitting}>
-                  {appSaved ? (
-                    <span className="flex items-center gap-2 text-emerald-100">
-                      <CheckCircle2 size={18} /> Guardado
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      <Save size={18} /> Guardar
-                    </span>
-                  )}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
-
         {/* Gastos por Períodos */}
         <Card className="shadow-sm">
           <CardHeader className="bg-muted/30 border-b pb-4">

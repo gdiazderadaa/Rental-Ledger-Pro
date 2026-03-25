@@ -12,10 +12,15 @@ import { cn } from "@/lib/utils";
 
 const BASE_URL = import.meta.env.BASE_URL ?? "/";
 
+interface ExpensesConfig {
+  id: number;
+  effectiveFrom: string;
+  monthlyAmount: number;
+}
+
 // ── Previsión de un mes ────────────────────────────────────────────
 const forecastSchema = z.object({
   currentBankBalance: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
-  monthlyExpenses: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
   month: z.coerce.number().min(1).max(12),
   year: z.coerce.number(),
 });
@@ -35,7 +40,6 @@ interface ForecastResult {
 // ── Runway ─────────────────────────────────────────────────────────
 const runwaySchema = z.object({
   currentBankBalance: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
-  monthlyExpenses: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
 });
 
 type RunwayForm = z.infer<typeof runwaySchema>;
@@ -63,7 +67,24 @@ interface RunwayResult {
   runsOutAt: RunwayMonth | null;
 }
 
-async function fetchRunway(data: RunwayForm): Promise<RunwayResult> {
+function getExpenseForMonth(configs: ExpensesConfig[], year: number, month: number): number {
+  if (!configs.length) return 0;
+  
+  const targetDate = new Date(year, month - 1, 1);
+  const sorted = [...configs].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const config = sorted[i];
+    const configDate = new Date(config.effectiveFrom);
+    if (configDate <= targetDate) {
+      return config.monthlyAmount;
+    }
+  }
+  
+  return 0;
+}
+
+async function fetchRunway(data: RunwayForm & { monthlyExpenses: number }): Promise<RunwayResult> {
   const res = await fetch(`${BASE_URL}api/runway-forecast`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -78,6 +99,7 @@ export default function Forecast() {
   const balanceMutation = useBalanceForecast();
   const [result, setResult] = useState<ForecastResult | null>(null);
   const [runway, setRunway] = useState<RunwayResult | null>(null);
+  const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
 
   const currentDate = new Date();
 
@@ -85,7 +107,6 @@ export default function Forecast() {
     resolver: zodResolver(forecastSchema),
     defaultValues: {
       currentBankBalance: 0,
-      monthlyExpenses: 670,
       month: currentDate.getMonth() + 1,
       year: currentDate.getFullYear(),
     },
@@ -93,34 +114,30 @@ export default function Forecast() {
 
   const runwayForm = useForm<RunwayForm>({
     resolver: zodResolver(runwaySchema),
-    defaultValues: { currentBankBalance: 0, monthlyExpenses: 670 },
+    defaultValues: { currentBankBalance: 0 },
   });
 
   useEffect(() => {
-    fetch(`${BASE_URL}api/settings/app`)
+    fetch(`${BASE_URL}api/settings/expenses`)
       .then((r) => r.json())
-      .then((d) => {
-        if (d.monthlyExpenses != null) {
-          forecastForm.setValue("monthlyExpenses", d.monthlyExpenses);
-          runwayForm.setValue("monthlyExpenses", d.monthlyExpenses);
-        }
-      })
+      .then((d) => setExpensesConfig(d))
       .catch(() => {});
-  }, [forecastForm, runwayForm]);
+  }, []);
 
   const runwayMutation = useMutation({ mutationFn: fetchRunway });
 
   const onForecastSubmit = (data: ForecastForm) => {
+    const monthlyExpenses = getExpenseForMonth(expensesConfig, data.year, data.month);
     balanceMutation.mutate(
       { data: { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year } },
       {
         onSuccess: (res) => {
-          const projected = res.projectedBalance - data.monthlyExpenses;
+          const projected = res.projectedBalance - monthlyExpenses;
           setResult({
             currentBankBalance: res.currentBankBalance,
             netIncomeThisMonth: res.netIncomeThisMonth,
             pendingCleaningCosts: res.pendingCleaningCosts,
-            monthlyExpenses: data.monthlyExpenses,
+            monthlyExpenses,
             projectedBalance: projected,
             hasSufficientFunds: projected >= 0,
             shortfall: projected < 0 ? Math.abs(projected) : 0,
@@ -131,11 +148,16 @@ export default function Forecast() {
   };
 
   const onRunwaySubmit = (data: RunwayForm) => {
-    runwayMutation.mutate(data, { onSuccess: setRunway });
+    // Get the average expense from configs or use the first one
+    const avgExpense = expensesConfig.length > 0 
+      ? expensesConfig[expensesConfig.length - 1].monthlyAmount
+      : 0;
+    runwayMutation.mutate({ ...data, monthlyExpenses: avgExpense }, { onSuccess: setRunway });
   };
 
   const months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
   const sortedRunwayMonths = runway?.months ? [...runway.months].sort((a, b) => a.year - b.year || a.month - b.month) : [];
+  const selectedMonthExpense = getExpenseForMonth(expensesConfig, forecastForm.watch("year"), forecastForm.watch("month"));
 
   return (
     <Layout>
@@ -165,15 +187,6 @@ export default function Forecast() {
                 </div>
                 {forecastForm.formState.errors.currentBankBalance && <span className="text-sm text-destructive">{forecastForm.formState.errors.currentBankBalance.message}</span>}
               </div>
-              <div className="space-y-2">
-                <Label className="text-base font-semibold">Gastos Mensuales Estimados (€)</Label>
-                <p className="text-xs text-muted-foreground">Hipoteca, suministros, comunidad, etc.</p>
-                <div className="relative">
-                  <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                  <Input type="number" step="0.01" className="pl-8 h-14 text-lg font-bold" placeholder="0.00" {...forecastForm.register("monthlyExpenses")} />
-                </div>
-                {forecastForm.formState.errors.monthlyExpenses && <span className="text-sm text-destructive">{forecastForm.formState.errors.monthlyExpenses.message}</span>}
-              </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Mes Objetivo</Label>
@@ -187,6 +200,11 @@ export default function Forecast() {
                     {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
                   </Select>
                 </div>
+              </div>
+              <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900">
+                <p className="text-sm text-blue-900 dark:text-blue-300">
+                  <span className="font-semibold">Gastos para {months[forecastForm.watch("month") - 1]} {forecastForm.watch("year")}:</span> {formatCurrency(selectedMonthExpense)}
+                </p>
               </div>
               <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={balanceMutation.isPending}>
                 Calcular Previsión <ArrowRight size={20} />
@@ -230,7 +248,7 @@ export default function Forecast() {
                   </div>
                   {result.monthlyExpenses > 0 && (
                     <div className="p-4 flex justify-between items-center bg-red-50/50 dark:bg-red-950/20">
-                      <span className="text-red-700 dark:text-red-400 font-medium">Gastos Mensuales</span>
+                      <span className="text-red-700 dark:text-red-400 font-medium">Gastos del Mes</span>
                       <span className="font-bold text-red-600 dark:text-red-400">-{formatCurrency(result.monthlyExpenses)}</span>
                     </div>
                   )}
@@ -273,14 +291,11 @@ export default function Forecast() {
                   </div>
                   {runwayForm.formState.errors.currentBankBalance && <span className="text-sm text-destructive">{runwayForm.formState.errors.currentBankBalance.message}</span>}
                 </div>
-                <div className="space-y-2">
-                  <Label className="text-base font-semibold">Gastos Mensuales Fijos (€)</Label>
-                  <p className="text-xs text-muted-foreground">Hipoteca, suministros, comunidad, etc.</p>
-                  <div className="relative">
-                    <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                    <Input type="number" step="0.01" className="pl-8 h-14 text-lg font-bold" placeholder="0.00" {...runwayForm.register("monthlyExpenses")} />
-                  </div>
-                  {runwayForm.formState.errors.monthlyExpenses && <span className="text-sm text-destructive">{runwayForm.formState.errors.monthlyExpenses.message}</span>}
+                <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900">
+                  <p className="text-sm text-blue-900 dark:text-blue-300">
+                    <span className="font-semibold">Gastos mensuales:</span> {formatCurrency(expensesConfig.length > 0 ? expensesConfig[expensesConfig.length - 1].monthlyAmount : 0)}
+                  </p>
+                  <p className="text-xs text-blue-800/70 dark:text-blue-400/70 mt-1">Según la última configuración de períodos</p>
                 </div>
                 <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={runwayMutation.isPending}>
                   Ver proyección mes a mes <ArrowRight size={20} />

@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable, pricingConfigTable } from "@workspace/db";
+import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable, pricingConfigTable, expensesConfigTable } from "@workspace/db";
 import { and, desc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
@@ -320,6 +320,22 @@ const runwayForecastSchema = z.object({
   monthlyExpenses: z.coerce.number().min(0),
 });
 
+function getExpenseForMonth(configs: { effectiveFrom: string; monthlyAmount: string }[], year: number, month: number): number {
+  if (!configs.length) return 0;
+  
+  const targetDate = new Date(year, month - 1, 1).toISOString().split("T")[0];
+  const sorted = [...configs].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+  
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const config = sorted[i];
+    if (config.effectiveFrom <= targetDate) {
+      return parseFloat(config.monthlyAmount);
+    }
+  }
+  
+  return 0;
+}
+
 router.post("/runway-forecast", async (req, res) => {
   const parsed = runwayForecastSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid data" }); return; }
@@ -344,6 +360,8 @@ router.post("/runway-forecast", async (req, res) => {
     .from(pricingConfigTable)
     .orderBy(desc(pricingConfigTable.effectiveFrom));
 
+  const expensesConfigs = await db.select().from(expensesConfigTable);
+
   function getCleaningCostSync(nights: number, checkoutDate: string): number {
     const config = pricingConfigs.find(c => c.effectiveFrom <= checkoutDate);
     if (!config) return nights < 15 ? 55 : 75;
@@ -365,8 +383,9 @@ router.post("/runway-forecast", async (req, res) => {
     const key = `${currentYear}-${month}`;
     const data = futureByMonth[key] ?? { income: 0, cleaningCosts: 0, reservationCount: 0 };
     const label = new Date(currentYear, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
-    const netChange = data.income - data.cleaningCosts - monthlyExpenses;
-    return { year: currentYear, month, label, income: data.income, cleaningCosts: data.cleaningCosts, expenses: monthlyExpenses, netChange, runningBalance: 0, hasFunds: false, reservationCount: data.reservationCount };
+    const periodExpense = getExpenseForMonth(expensesConfigs, currentYear, month);
+    const netChange = data.income - data.cleaningCosts - periodExpense;
+    return { year: currentYear, month, label, income: data.income, cleaningCosts: data.cleaningCosts, expenses: periodExpense, netChange, runningBalance: 0, hasFunds: false, reservationCount: data.reservationCount };
   });
 
   let balance = currentBankBalance - pendingBote;

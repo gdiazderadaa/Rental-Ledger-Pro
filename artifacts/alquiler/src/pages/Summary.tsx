@@ -18,7 +18,6 @@ interface ExpensesConfig {
 export default function Summary() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
-  const [monthlyExpenses, setMonthlyExpenses] = useState<number>(670);
   const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
   const [mode, setMode] = useState<"ytd" | "full">("ytd");
   const isCurrentYear = year === currentYear;
@@ -26,11 +25,6 @@ export default function Summary() {
   const { data: summary, isLoading, error } = useYearSummary(year, useYtd);
 
   useEffect(() => {
-    fetch(`${BASE_URL}api/settings/app`)
-      .then((r) => r.json())
-      .then((d) => { if (d.monthlyExpenses != null) setMonthlyExpenses(d.monthlyExpenses); })
-      .catch(() => {});
-
     fetch(`${BASE_URL}api/settings/expenses`)
       .then((r) => r.json())
       .then((d) => setExpensesConfig(d))
@@ -258,13 +252,6 @@ export default function Summary() {
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      <ReferenceLine
-                        y={monthlyExpenses}
-                        stroke="#f59e0b"
-                        strokeWidth={2}
-                        strokeDasharray="6 3"
-                        label={{ value: `Gastos ${formatCurrency(monthlyExpenses)}`, position: "insideTopRight", fill: "#b45309", fontSize: 11, fontWeight: 600 }}
-                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
