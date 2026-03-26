@@ -8,7 +8,6 @@ export async function backfillMissingCleanings() {
   try {
     const today = new Date().toISOString().split("T")[0];
     const allReservations = await db.select().from(reservationsTable);
-    let created = 0;
     let corrected = 0;
 
     for (const r of allReservations) {
@@ -16,9 +15,6 @@ export async function backfillMissingCleanings() {
       if (r.checkOut > today) continue;
 
       const nights = typeof r.nights === "number" ? r.nights : parseInt(String(r.nights ?? "1"));
-      const dateObj = new Date(r.checkOut);
-      const year = dateObj.getFullYear();
-      const month = dateObj.getMonth() + 1;
       const correctCost = await getCleaningCostFromDB(nights, r.checkOut);
 
       const [existing] = await db
@@ -26,28 +22,19 @@ export async function backfillMissingCleanings() {
         .from(cleaningsTable)
         .where(eq(cleaningsTable.reservationId, r.id));
 
-      if (existing) {
-        if (!existing.isCustomPrice && Math.abs(parseFloat(existing.cost) - correctCost) > 0.001) {
-          await db
-            .update(cleaningsTable)
-            .set({ cost: correctCost.toString() })
-            .where(eq(cleaningsTable.id, existing.id));
-          corrected++;
-        }
-      } else {
-        await db.insert(cleaningsTable).values({
-          date: r.checkOut,
-          cost: correctCost.toString(),
-          reservationId: r.id,
-          year,
-          month,
-        });
-        created++;
+      // Solo actualizar si existe y no es custom price
+      if (existing && !existing.isCustomPrice && Math.abs(parseFloat(existing.cost) - correctCost) > 0.001) {
+        await db
+          .update(cleaningsTable)
+          .set({ cost: correctCost.toString() })
+          .where(eq(cleaningsTable.id, existing.id));
+        corrected++;
       }
+      // NO crear nuevas limpiezas en backfill para evitar duplicados
     }
 
-    if (created > 0 || corrected > 0) {
-      logger.info({ created, corrected }, "Backfill limpiezas completado");
+    if (corrected > 0) {
+      logger.info({ corrected }, "Backfill limpiezas completado");
     }
   } catch (err) {
     logger.error({ err }, "Error en backfill de limpiezas");
