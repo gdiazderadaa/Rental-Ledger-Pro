@@ -51,6 +51,7 @@ const cleaningFormSchema = z.object({
   date: z.string().min(1, "Fecha requerida"),
   cost: z.coerce.number().min(0),
   cleanerName: z.string().optional(),
+  reservationId: z.coerce.number().nullable().optional(),
   notes: z.string().optional(),
   isCustomPrice: z.boolean().optional().default(false),
 });
@@ -75,6 +76,14 @@ interface Withdrawal {
 }
 
 
+interface Reservation {
+  id: number;
+  guestName: string;
+  platform: string;
+  checkIn: string;
+  checkOut: string;
+}
+
 export default function Cleanings() {
   const [year, setYear] = useState(new Date().getFullYear());
   const queryClient = useQueryClient();
@@ -84,8 +93,16 @@ export default function Cleanings() {
   const updateCleaningMut = useUpdateAppCleaning();
   const deleteCleaningMut = useDeleteAppCleaning();
 
+  const [reservations, setReservations] = useState<Reservation[]>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
   const [withdrawalsLoading, setWithdrawalsLoading] = useState(true);
+
+  const loadReservations = async () => {
+    try {
+      const res = await fetch(`/api/reservations?year=${year}`);
+      setReservations(await res.json());
+    } catch { /* ignore */ }
+  };
 
   const loadWithdrawals = async () => {
     try {
@@ -95,7 +112,10 @@ export default function Cleanings() {
     setWithdrawalsLoading(false);
   };
 
-  useEffect(() => { loadWithdrawals(); }, [year]);
+  useEffect(() => { 
+    loadReservations();
+    loadWithdrawals(); 
+  }, [year]);
 
   // Pricing config modal
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -181,13 +201,20 @@ export default function Cleanings() {
 
   const openCreateCleaning = () => {
     setEditingCleaningId(null);
-    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: 0, cleanerName: "", notes: "", isCustomPrice: false });
+    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: 0, cleanerName: "", reservationId: null, notes: "", isCustomPrice: false });
     setCleaningDialogOpen(true);
   };
 
   const openEditCleaning = (c: any) => {
     setEditingCleaningId(c.id);
-    cleaningForm.reset({ date: c.date, cost: c.cost, cleanerName: c.cleanerName || "", notes: c.notes || "", isCustomPrice: c.isCustomPrice ?? false });
+    cleaningForm.reset({ 
+      date: c.date, 
+      cost: c.cost, 
+      cleanerName: c.cleanerName || "", 
+      reservationId: c.reservationId || null,
+      notes: c.notes || "", 
+      isCustomPrice: c.isCustomPrice ?? false 
+    });
     setCleaningDialogOpen(true);
   };
 
@@ -409,6 +436,17 @@ export default function Cleanings() {
               <Label>Coste (€)</Label>
               <Input type="number" step="0.01" {...cleaningForm.register("cost")} />
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Reserva asociada (Opcional)</Label>
+            <Select {...cleaningForm.register("reservationId")}>
+              <option value="">Sin reserva</option>
+              {reservations.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.guestName} ({r.platform}) - {new Date(r.checkIn).toLocaleDateString()} a {new Date(r.checkOut).toLocaleDateString()}
+                </option>
+              ))}
+            </Select>
           </div>
           <div className="space-y-2">
             <Label>Responsable (Opcional)</Label>
