@@ -114,8 +114,16 @@ export default function Cleanings() {
 
   useEffect(() => { 
     loadReservations();
-    loadWithdrawals(); 
+    loadWithdrawals();
+    loadPricingForDefault();
   }, [year]);
+
+  const loadPricingForDefault = async () => {
+    try {
+      const prices = await fetchPricing();
+      setPricingList(prices);
+    } catch { /* ignore */ }
+  };
 
   // Pricing config modal
   const [pricingOpen, setPricingOpen] = useState(false);
@@ -201,7 +209,9 @@ export default function Cleanings() {
 
   const openCreateCleaning = () => {
     setEditingCleaningId(null);
-    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: 0, cleanerName: "", reservationId: null, notes: "", isCustomPrice: false });
+    const currentPricing = pricingList[pricingList.length - 1];
+    const defaultCost = currentPricing?.shortStayCost ?? 55;
+    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: defaultCost, cleanerName: "", reservationId: null, notes: "", isCustomPrice: false });
     setCleaningDialogOpen(true);
   };
 
