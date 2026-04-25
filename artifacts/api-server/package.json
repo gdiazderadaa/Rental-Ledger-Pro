@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "cross-env NODE_ENV=development pnpm run build && pnpm run start",
     "build": "node ./build.mjs",
-    "vercel-build": "pnpm --filter @workspace/api-spec run codegen && pnpm --filter @workspace/api-zod run build && pnpm --filter @workspace/db run build && pnpm run build",
-      "vercel-build": "pnpm --filter @workspace/api-spec run codegen && pnpm --filter @workspace/api-zod run build && pnpm --filter @workspace/db run build && pnpm run build && echo '--- DEBUG: lib/db/dist ---' && ls -l ../../lib/db/dist && echo '--- DEBUG: lib/api-zod/dist ---' && ls -l ../../lib/api-zod/dist",
+    "vercel-build": "pnpm --filter @workspace/api-spec run codegen && pnpm --filter @workspace/api-zod run build && pnpm --filter @workspace/db run build && pnpm run build && echo '--- DEBUG: lib/db/dist ---' && ls -l ../../lib/db/dist && echo '--- DEBUG: lib/api-zod/dist ---' && ls -l ../../lib/api-zod/dist",
     "start": "node --enable-source-maps ./dist/index.mjs"
   },
   "dependencies": {
