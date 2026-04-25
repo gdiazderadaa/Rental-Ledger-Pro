@@ -21,5 +21,12 @@
     "target": "es2022",
     "types": [],
     "customConditions": ["workspace"]
+  },
+  "baseUrl": ".",
+  "paths": {
+    "@workspace/db": ["lib/db/dist/index.js"],
+    "@workspace/db/*": ["lib/db/dist/*"],
+    "@workspace/api-zod": ["lib/api-zod/dist/index.js"],
+    "@workspace/api-zod/*": ["lib/api-zod/dist/*"]
   }
 }
