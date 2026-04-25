@@ -4,7 +4,7 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 // @ts-ignore
 const pinoHttpHandler = typeof pinoHttp === "function" ? pinoHttp : pinoHttp.default;
-import router from "./routes";
+import router from "./routes/index";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
