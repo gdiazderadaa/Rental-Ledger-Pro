@@ -2,13 +2,15 @@
 import express, { type Express, Request, Response } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
+// @ts-ignore
+const pinoHttpHandler = typeof pinoHttp === "function" ? pinoHttp : pinoHttp.default;
 import router from "./routes";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
 
 app.use(
-  pinoHttp({
+  pinoHttpHandler({
     logger,
     serializers: {
       req(req: Request) {
