@@ -97,7 +97,6 @@ export interface MonthSummary {
   net: number;
   cleaningCosts: number;
   reservationCount: number;
-  byPlatform: Record<string, number>;
 }
 
 export interface YearSummary {
@@ -111,6 +110,22 @@ export interface YearSummary {
   reservationCount: number;
   byPlatform: YearSummaryByPlatform;
   byMonth: MonthSummary[];
+}
+
+export interface Withdrawal {
+  id: number;
+  date: string;
+  amount: number;
+  notes?: string | null;
+  year: number;
+  month: number;
+  createdAt: string;
+}
+
+export interface CreateWithdrawalRequest {
+  date: string;
+  amount: number;
+  notes?: string | null;
 }
 
 export interface BalanceForecastRequest {
@@ -150,5 +165,8 @@ export type ListCleaningsParams = {
 
 export type GetYearSummaryParams = {
   year?: number;
-  ytd?: boolean;
+};
+
+export type ListWithdrawalsParams = {
+  year?: number;
 };

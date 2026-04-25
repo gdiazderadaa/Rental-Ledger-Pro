@@ -253,6 +253,40 @@ export const GetYearSummaryResponse = zod.object({
 });
 
 /**
+ * @summary List cleaning withdrawals
+ */
+export const ListWithdrawalsQueryParams = zod.object({
+  year: zod.coerce.number().optional(),
+});
+
+export const ListWithdrawalsResponseItem = zod.object({
+  id: zod.number(),
+  date: zod.date(),
+  amount: zod.number(),
+  notes: zod.string().nullish(),
+  year: zod.number(),
+  month: zod.number(),
+  createdAt: zod.string(),
+});
+export const ListWithdrawalsResponse = zod.array(ListWithdrawalsResponseItem);
+
+/**
+ * @summary Create a withdrawal
+ */
+export const CreateWithdrawalBody = zod.object({
+  date: zod.date(),
+  amount: zod.number(),
+  notes: zod.string().nullish(),
+});
+
+/**
+ * @summary Delete a withdrawal
+ */
+export const DeleteWithdrawalParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
  * @summary Calculate end-of-month balance forecast
  */
 export const GetBalanceForecastBody = zod.object({

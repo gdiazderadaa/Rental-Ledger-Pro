@@ -1,3 +1,4 @@
+import "./load-env";
 import app from "./app";
 import { logger } from "./lib/logger";
 import { backfillMissingCleanings, backfillFutureCleaningCosts } from "./lib/backfill";

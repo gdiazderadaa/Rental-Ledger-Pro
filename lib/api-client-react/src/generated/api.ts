@@ -22,12 +22,15 @@ import type {
   Cleaning,
   CreateCleaningRequest,
   CreateReservationRequest,
+  CreateWithdrawalRequest,
   ErrorResponse,
   GetYearSummaryParams,
   HealthStatus,
   ListCleaningsParams,
   ListReservationsParams,
+  ListWithdrawalsParams,
   Reservation,
+  Withdrawal,
   YearSummary,
 } from "./api.schemas";
 
@@ -1099,6 +1102,270 @@ export function useGetYearSummary<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary List cleaning withdrawals
+ */
+export const getListWithdrawalsUrl = (params?: ListWithdrawalsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/withdrawals?${stringifiedParams}`
+    : `/api/withdrawals`;
+};
+
+export const listWithdrawals = async (
+  params?: ListWithdrawalsParams,
+  options?: RequestInit,
+): Promise<Withdrawal[]> => {
+  return customFetch<Withdrawal[]>(getListWithdrawalsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListWithdrawalsQueryKey = (params?: ListWithdrawalsParams) => {
+  return [`/api/withdrawals`, ...(params ? [params] : [])] as const;
+};
+
+export const getListWithdrawalsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listWithdrawals>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListWithdrawalsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listWithdrawals>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListWithdrawalsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listWithdrawals>>> = ({
+    signal,
+  }) => listWithdrawals(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listWithdrawals>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListWithdrawalsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listWithdrawals>>
+>;
+export type ListWithdrawalsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List cleaning withdrawals
+ */
+
+export function useListWithdrawals<
+  TData = Awaited<ReturnType<typeof listWithdrawals>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListWithdrawalsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listWithdrawals>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListWithdrawalsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a withdrawal
+ */
+export const getCreateWithdrawalUrl = () => {
+  return `/api/withdrawals`;
+};
+
+export const createWithdrawal = async (
+  createWithdrawalRequest: CreateWithdrawalRequest,
+  options?: RequestInit,
+): Promise<Withdrawal> => {
+  return customFetch<Withdrawal>(getCreateWithdrawalUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createWithdrawalRequest),
+  });
+};
+
+export const getCreateWithdrawalMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWithdrawal>>,
+    TError,
+    { data: BodyType<CreateWithdrawalRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createWithdrawal>>,
+  TError,
+  { data: BodyType<CreateWithdrawalRequest> },
+  TContext
+> => {
+  const mutationKey = ["createWithdrawal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createWithdrawal>>,
+    { data: BodyType<CreateWithdrawalRequest> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createWithdrawal(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateWithdrawalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createWithdrawal>>
+>;
+export type CreateWithdrawalMutationBody = BodyType<CreateWithdrawalRequest>;
+export type CreateWithdrawalMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create a withdrawal
+ */
+export const useCreateWithdrawal = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createWithdrawal>>,
+    TError,
+    { data: BodyType<CreateWithdrawalRequest> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createWithdrawal>>,
+  TError,
+  { data: BodyType<CreateWithdrawalRequest> },
+  TContext
+> => {
+  return useMutation(getCreateWithdrawalMutationOptions(options));
+};
+
+/**
+ * @summary Delete a withdrawal
+ */
+export const getDeleteWithdrawalUrl = (id: number) => {
+  return `/api/withdrawals/${id}`;
+};
+
+export const deleteWithdrawal = async (
+  id: number,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteWithdrawalUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteWithdrawalMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteWithdrawal>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteWithdrawal>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["deleteWithdrawal"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteWithdrawal>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteWithdrawal(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteWithdrawalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteWithdrawal>>
+>;
+
+export type DeleteWithdrawalMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete a withdrawal
+ */
+export const useDeleteWithdrawal = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteWithdrawal>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteWithdrawal>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getDeleteWithdrawalMutationOptions(options));
+};
 
 /**
  * @summary Calculate end-of-month balance forecast
