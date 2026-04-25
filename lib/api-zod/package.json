@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "echo 'api-zod build stub'"
+    "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "zod": "catalog:"
