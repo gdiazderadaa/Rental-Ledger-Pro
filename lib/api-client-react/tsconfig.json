@@ -4,6 +4,7 @@
     "composite": true,
     "declarationMap": true,
     "declaration": true,
+    "emitDeclarationOnly": false,
     "outDir": "dist",
     "rootDir": "src",
     "lib": ["dom", "es2022"]
