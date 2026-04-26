@@ -23,10 +23,8 @@
     "customConditions": ["workspace"],
     "baseUrl": ".",
     "paths": {
-      "@workspace/db": ["lib/db/dist/index.d.ts", "lib/db/dist/index.js"],
-      "@workspace/db/*": ["lib/db/dist/*.d.ts", "lib/db/dist/*"],
-      "@workspace/api-zod": ["lib/api-zod/dist/index.d.ts", "lib/api-zod/dist/index.js"],
-      "@workspace/api-zod/*": ["lib/api-zod/dist/*.d.ts", "lib/api-zod/dist/*"]
+      "@workspace/db": ["lib/db/src"],
+      "@workspace/api-zod": ["lib/api-zod/src"]
     }
   }
 }

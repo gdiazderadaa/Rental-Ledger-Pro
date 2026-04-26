@@ -1,0 +1,31 @@
+{
+  "name": "api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node ../esbuild.config.mjs",
+    "dev": "pnpm run build && node dist/index.mjs",
+    "start": "node dist/index.mjs"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2",
+    "express": "^5",
+    "dotenv": "^16.4.5",
+    "pino": "^9.0.0",
+    "pino-http": "^9.0.0",
+    "drizzle-orm": "^0.30.10"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "esbuild": "^0.27.3",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.0.0"
+  },
+  "_moduleAliases": {
+    "@workspace/db": "./db"
+  }
+}
