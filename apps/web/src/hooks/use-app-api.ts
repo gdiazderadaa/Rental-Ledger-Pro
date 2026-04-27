@@ -10,37 +10,40 @@ export function useReservations(year?: number) {
   return useListReservations({ year });
 }
 
-export function useCreateAppReservation() {
+
+export function useCreateAppReservation(year?: number) {
   const queryClient = useQueryClient();
   return useCreateReservation({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(new Date().getFullYear()) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
   });
 }
 
-export function useUpdateAppReservation() {
+
+export function useUpdateAppReservation(year?: number) {
   const queryClient = useQueryClient();
   return useUpdateReservation({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(new Date().getFullYear()) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
   });
 }
 
-export function useDeleteAppReservation() {
+
+export function useDeleteAppReservation(year?: number) {
   const queryClient = useQueryClient();
   return useDeleteReservation({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(new Date().getFullYear()) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
   });
@@ -50,37 +53,40 @@ export function useCleanings(year?: number, paid?: boolean) {
   return useListCleanings({ year, paid });
 }
 
-export function useCreateAppCleaning() {
+
+export function useCreateAppCleaning(year?: number) {
   const queryClient = useQueryClient();
   return useCreateCleaning({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(new Date().getFullYear()) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
   });
 }
 
-export function useUpdateAppCleaning() {
+
+export function useUpdateAppCleaning(year?: number) {
   const queryClient = useQueryClient();
   return useUpdateCleaning({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(new Date().getFullYear()) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
   });
 }
 
-export function useDeleteAppCleaning() {
+
+export function useDeleteAppCleaning(year?: number) {
   const queryClient = useQueryClient();
   return useDeleteCleaning({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(new Date().getFullYear()) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
   });
