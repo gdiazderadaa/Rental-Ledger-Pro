@@ -13,6 +13,7 @@ import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspa
 
 const IVA_RATE = 0.24;
 const LONG_STAY_THRESHOLD = 15;
+const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CLEANING_COST_SHORT = 55;
 const CLEANING_COST_LONG = 75;
 
@@ -239,7 +240,7 @@ export default function Reservations() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/import/excel", { method: "POST", body: formData });
+      const res = await fetch(`${API_BASE}/api/import/excel`, { method: "POST", body: formData });
       const result = await res.json();
       setImportResult(result);
       setImportResultOpen(true);
