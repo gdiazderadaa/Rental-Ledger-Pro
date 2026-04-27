@@ -218,9 +218,9 @@ export default function Reservations() {
       onError: () => setSaveError("Error al guardar. Comprueba los datos e inténtalo de nuevo."),
     };
     if (editingId) {
-      updateMut.mutate({ id: editingId, data }, callbacks);
+      updateMut.mutate({ id: editingId, ...data }, callbacks);
     } else {
-      createMut.mutate({ data }, callbacks);
+      createMut.mutate(data, callbacks);
     }
   };
 

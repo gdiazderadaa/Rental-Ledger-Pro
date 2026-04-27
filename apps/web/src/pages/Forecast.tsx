@@ -129,7 +129,7 @@ export default function Forecast() {
   const onForecastSubmit = (data: ForecastForm) => {
     const monthlyExpenses = getExpenseForMonth(expensesConfig, data.year, data.month);
     balanceMutation.mutate(
-      { data: { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year } },
+      { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year },
       {
         onSuccess: (res) => {
           const projected = res.projectedBalance - monthlyExpenses;

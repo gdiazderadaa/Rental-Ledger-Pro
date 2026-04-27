@@ -232,9 +232,9 @@ export default function Cleanings() {
 
   const onCleaningSubmit = (data: CleaningFormData) => {
     if (editingCleaningId) {
-      updateCleaningMut.mutate({ id: editingCleaningId, data }, { onSuccess: () => setCleaningDialogOpen(false) });
+      updateCleaningMut.mutate({ id: editingCleaningId, ...data }, { onSuccess: () => setCleaningDialogOpen(false) });
     } else {
-      createCleaningMut.mutate({ data }, { onSuccess: () => setCleaningDialogOpen(false) });
+      createCleaningMut.mutate(data, { onSuccess: () => setCleaningDialogOpen(false) });
     }
   };
 
