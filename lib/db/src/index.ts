@@ -22,7 +22,10 @@ const caPath = process.env.DB_CA_CERT_PATH
   : path.resolve(process.cwd(), "artifacts/api-server/ca.pem");
 
 // El contenido del cert puede pasarse directamente como variable de entorno (recomendado en Vercel)
-const caCert = process.env.DB_CA_CERT ?? (fs.existsSync(caPath) ? fs.readFileSync(caPath, "utf8") : null);
+// Vercel puede escapar los saltos de línea como \n literales, hay que restaurarlos
+const rawEnvCert = process.env.DB_CA_CERT;
+const envCert = rawEnvCert ? rawEnvCert.replace(/\\n/g, "\n") : null;
+const caCert = envCert ?? (fs.existsSync(caPath) ? fs.readFileSync(caPath, "utf8") : null);
 
 const hasCaFile = caCert !== null;
 
