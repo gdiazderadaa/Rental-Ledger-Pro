@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Settings as SettingsIcon, Plus, Edit2, Trash2 } from "lucide-react";
 
-const BASE_URL = import.meta.env.BASE_URL ?? "/";
+const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 const expensesConfigSchema = z.object({
   effectiveFrom: z.string().min(1, "Fecha requerida"),
@@ -39,7 +39,7 @@ export default function Settings() {
 
   const loadExpenses = async () => {
     try {
-      const res = await fetch(`${BASE_URL}api/settings/expenses`);
+      const res = await fetch(`${API_BASE}/api/settings/expenses`);
       if (res.ok) {
         const data = await res.json();
         setExpenses(data);
@@ -53,8 +53,8 @@ export default function Settings() {
 
   const onExpensesSubmit = async (values: ExpensesConfigFormValues) => {
     const url = editingId
-      ? `${BASE_URL}api/settings/expenses/${editingId}`
-      : `${BASE_URL}api/settings/expenses`;
+      ? `${API_BASE}/api/settings/expenses/${editingId}`
+      : `${API_BASE}/api/settings/expenses`;
     const method = editingId ? "PUT" : "POST";
 
     const res = await fetch(url, {
@@ -83,7 +83,7 @@ export default function Settings() {
 
   const handleDelete = async (id: number) => {
     if (confirm("¿Eliminar este período de gastos?")) {
-      const res = await fetch(`${BASE_URL}api/settings/expenses/${id}`, {
+      const res = await fetch(`${API_BASE}/api/settings/expenses/${id}`, {
         method: "DELETE",
       });
       if (res.ok) {

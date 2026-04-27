@@ -7,7 +7,7 @@ import { Layout } from "@/components/layout/Layout";
 import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const BASE_URL = import.meta.env.BASE_URL ?? "/";
+const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 interface ExpensesConfig {
   id: number;
@@ -25,7 +25,7 @@ export default function Summary() {
   const { data: summary, isLoading, error } = useYearSummary(year, useYtd);
 
   useEffect(() => {
-    fetch(`${BASE_URL}api/settings/expenses`)
+    fetch(`${API_BASE}/api/settings/expenses`)
       .then((r) => r.json())
       .then((d) => setExpensesConfig(d))
       .catch(() => {});
