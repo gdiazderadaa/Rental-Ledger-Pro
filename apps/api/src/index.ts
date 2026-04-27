@@ -4,13 +4,7 @@ import { logger } from "./lib/logger";
 import { backfillMissingCleanings, backfillFutureCleaningCosts } from "./lib/backfill";
 import { seedDefaultPricing } from "./lib/pricing";
 
-const rawPort = process.env["PORT"];
-
-if (!rawPort) {
-  throw new Error(
-    "PORT environment variable is required but was not provided.",
-  );
-}
+const rawPort = process.env["PORT"] || "3000";
 
 const port = Number(rawPort);
 

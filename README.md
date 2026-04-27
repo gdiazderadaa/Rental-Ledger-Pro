@@ -23,14 +23,14 @@ Monorepo minimalista para gestión de alquiler turístico.
 
 ## Variables de entorno
 
-
-
 Crea un archivo `.env` en `apps/api/` con:
 
 ```
 DATABASE_URL=postgres://usuario:contraseña@host:puerto/basededatos
 PORT=3000
 ```
+
+> Nota: `PORT` es opcional (default: 3000). En Vercel, solo necesitas `DATABASE_URL`.
 
 ## Comandos principales
 
@@ -82,19 +82,21 @@ Desde la carpeta `apps/web/`:
 
 ## Despliegue en Vercel (API + Web)
 
-Configura **dos proyectos** en Vercel dentro del mismo repositorio:
+Configura **dos proyectos** en Vercel dentro del mismo repositorio con la **raíz del repositorio** como Root Directory:
 
 1. Proyecto API
-   - Root Directory: `apps/api`
-   - Install Command: `pnpm install --recursive`
-   - Build Command: `pnpm run build`
-   - Variables de entorno mínimas:
-     - `DATABASE_URL`
+   - Root Directory: `.`
+   - Install Command: `pnpm install`
+   - Build Command: `pnpm --filter api run build`
+   - Output Directory: `apps/api/dist`
+   - Variables de entorno obligatorias:
+     - `DATABASE_URL` (PostgreSQL connection string)
 
 2. Proyecto Web
-   - Root Directory: `apps/web`
-   - Install Command: `pnpm install --recursive`
-   - Build Command: `pnpm run build`
+   - Root Directory: `.`
+   - Install Command: `pnpm install`
+   - Build Command: `pnpm --filter web run build`
+   - Output Directory: `apps/web/dist`
    - Variable de entorno:
      - `VITE_API_BASE_URL=https://TU-PROYECTO-API.vercel.app`
 
