@@ -8,7 +8,7 @@ import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, Tabl
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
 import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock } from "lucide-react";
-import { Reservation } from "@workspace/api-client-react/src/generated/api.schemas";
+import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
 const IVA_RATE = 0.24;
