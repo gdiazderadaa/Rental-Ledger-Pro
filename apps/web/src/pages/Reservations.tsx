@@ -129,9 +129,9 @@ function ReservationsTable({
 export default function Reservations() {
   const [year, setYear] = useState(new Date().getFullYear());
   const { data: reservations, isLoading } = useReservations(year);
-  const createMut = useCreateAppReservation();
-  const updateMut = useUpdateAppReservation();
-  const deleteMut = useDeleteAppReservation();
+  const createMut = useCreateAppReservation(year);
+  const updateMut = useUpdateAppReservation(year);
+  const deleteMut = useDeleteAppReservation(year);
   const queryClient = useQueryClient();
 
   const [dialogOpen, setDialogOpen] = useState(false);

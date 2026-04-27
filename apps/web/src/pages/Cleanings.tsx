@@ -91,9 +91,9 @@ export default function Cleanings() {
   const queryClient = useQueryClient();
 
   const { data: cleanings, isLoading: cleaningsLoading } = useCleanings(year);
-  const createCleaningMut = useCreateAppCleaning();
-  const updateCleaningMut = useUpdateAppCleaning();
-  const deleteCleaningMut = useDeleteAppCleaning();
+  const createCleaningMut = useCreateAppCleaning(year);
+  const updateCleaningMut = useUpdateAppCleaning(year);
+  const deleteCleaningMut = useDeleteAppCleaning(year);
 
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [withdrawals, setWithdrawals] = useState<Withdrawal[]>([]);
