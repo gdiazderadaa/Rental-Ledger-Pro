@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node ../../esbuild.config.mjs",
     "dev": "pnpm run build && node dist/index.mjs",
-    "start": "node dist/index.mjs"
+    "start": "node dist/index.mjs",
+    "vercel-build": "cd ../.. && pnpm install && pnpm run build"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

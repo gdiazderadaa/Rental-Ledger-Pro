@@ -86,15 +86,15 @@ Configura **dos proyectos** en Vercel dentro del mismo repositorio:
 
 1. Proyecto API
    - Root Directory: `apps/api`
-   - Install Command: `pnpm install`
-   - Build Command: (vacío o por defecto)
+   - Install Command: `cd ../.. && pnpm install`
+   - Build Command: `pnpm run build`
    - Usa `apps/api/vercel.json` para enrutar todo a la function `api/index.ts`.
    - Variables de entorno mínimas:
      - `DATABASE_URL`
 
 2. Proyecto Web
    - Root Directory: `apps/web`
-   - Install Command: `pnpm install`
+   - Install Command: `cd ../.. && pnpm install`
    - Build Command: `pnpm run build`
    - Variable de entorno:
      - `VITE_API_BASE_URL=https://TU-PROYECTO-API.vercel.app`
