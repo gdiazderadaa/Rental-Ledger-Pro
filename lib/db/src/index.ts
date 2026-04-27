@@ -21,13 +21,18 @@ const caPath = process.env.DB_CA_CERT_PATH
   ? path.resolve(process.env.DB_CA_CERT_PATH)
   : path.resolve(process.cwd(), "artifacts/api-server/ca.pem");
 
+// El contenido del cert puede pasarse directamente como variable de entorno (recomendado en Vercel)
+const caCert = process.env.DB_CA_CERT ?? (fs.existsSync(caPath) ? fs.readFileSync(caPath, "utf8") : null);
+
+const hasCaFile = caCert !== null;
+
 const rejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED
   ? process.env.DB_SSL_REJECT_UNAUTHORIZED === "true"
-  : process.env.NODE_ENV === "production";
+  : hasCaFile;
 
-const sslConfig: pg.PoolConfig["ssl"] = fs.existsSync(caPath)
+const sslConfig: pg.PoolConfig["ssl"] = hasCaFile
   ? {
-      ca: fs.readFileSync(caPath, "utf8"),
+      ca: caCert!,
       rejectUnauthorized,
     }
   : {
@@ -36,7 +41,8 @@ const sslConfig: pg.PoolConfig["ssl"] = fs.existsSync(caPath)
 
 console.log("PostgreSQL SSL:", {
   caPath,
-  hasCaFile: fs.existsSync(caPath),
+  hasCaFile,
+  usingEnvCert: !!process.env.DB_CA_CERT,
   rejectUnauthorized,
 });
 
