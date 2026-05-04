@@ -100,6 +100,12 @@ Configura **dos proyectos** en Vercel dentro del mismo repositorio con la **raí
    - Variable de entorno:
      - `VITE_API_BASE_URL=https://TU-PROYECTO-API.vercel.app`
 
+   Importante para evitar 404 al refrescar rutas (`/reservations`, `/settings`, etc):
+   - Si el proyecto Web usa Root Directory `apps/web`, se aplica `apps/web/vercel.json` automáticamente.
+   - Si el proyecto Web usa Root Directory `.`, configura este rewrite en Project Settings -> Rewrites:
+     - Source: `/(.*)`
+     - Destination: `/`
+
 ### Cómo se comunican Web y API
 
 - En desarrollo local, la web usa el proxy de Vite (`/api -> http://localhost:3000`).
