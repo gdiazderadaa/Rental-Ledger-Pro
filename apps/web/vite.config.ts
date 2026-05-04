@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { copyFile } from "fs/promises";
 
 // PORT solo es relevante en desarrollo local
 const rawPort = process.env.PORT;
@@ -12,11 +13,25 @@ if (rawPort && (Number.isNaN(port) || port <= 0)) {
 
 const basePath = process.env.BASE_PATH ?? "/";
 
+function spa404FallbackPlugin() {
+  return {
+    name: "spa-404-fallback",
+    apply: "build" as const,
+    async closeBundle() {
+      const outDir = path.resolve(import.meta.dirname, "dist");
+      const indexFile = path.join(outDir, "index.html");
+      const fallbackFile = path.join(outDir, "404.html");
+      await copyFile(indexFile, fallbackFile);
+    },
+  };
+}
+
 export default defineConfig({
   base: basePath,
   plugins: [
     react(),
     tailwindcss(),
+    spa404FallbackPlugin(),
   ],
   resolve: {
     alias: {
