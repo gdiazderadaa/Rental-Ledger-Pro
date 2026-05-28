@@ -235,7 +235,7 @@ export default function Cleanings() {
     const callbacks = {
       onSuccess: () => {
         setCleaningDialogOpen(false);
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       },
     };

@@ -16,7 +16,7 @@ export function useCreateAppReservation(year?: number) {
   return useCreateReservation({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
@@ -29,7 +29,7 @@ export function useUpdateAppReservation(year?: number) {
   return useUpdateReservation({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
@@ -42,7 +42,7 @@ export function useDeleteAppReservation(year?: number) {
   return useDeleteReservation({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
@@ -59,7 +59,7 @@ export function useCreateAppCleaning(year?: number) {
   return useCreateCleaning({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
@@ -72,7 +72,7 @@ export function useUpdateAppCleaning(year?: number) {
   return useUpdateCleaning({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }
@@ -85,7 +85,7 @@ export function useDeleteAppCleaning(year?: number) {
   return useDeleteCleaning({
     mutation: {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       }
     }

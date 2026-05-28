@@ -216,7 +216,7 @@ export default function Reservations() {
     const callbacks = {
       onSuccess: () => {
         setDialogOpen(false);
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey({ year }) });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       },
       onError: () => setSaveError("Error al guardar. Comprueba los datos e inténtalo de nuevo."),
@@ -233,7 +233,7 @@ export default function Reservations() {
 
     deleteMut.mutate(id, {
       onSuccess: () => {
-        queryClient.setQueryData<Reservation[]>(getListReservationsQueryKey(year), (current) =>
+        queryClient.setQueryData<Reservation[]>(getListReservationsQueryKey({ year }), (current) =>
           current?.filter((reservation) => reservation.id !== id) ?? current
         );
       },
