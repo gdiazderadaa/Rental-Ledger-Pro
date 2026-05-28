@@ -239,7 +239,7 @@ export default function Cleanings() {
   };
 
   const handleDeleteCleaning = (id: number) => {
-    if (window.confirm("¿Eliminar este registro de limpieza?")) deleteCleaningMut.mutate({ id });
+    if (window.confirm("¿Eliminar este registro de limpieza?")) deleteCleaningMut.mutate(id);
   };
 
   const openWithdrawal = () => {

@@ -226,7 +226,7 @@ export default function Reservations() {
 
   const handleDelete = (id: number) => {
     if (window.confirm("¿Seguro que deseas eliminar esta reserva?")) {
-      deleteMut.mutate({ id });
+      deleteMut.mutate(id);
     }
   };
 
