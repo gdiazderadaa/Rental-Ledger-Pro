@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCleanings, useCreateAppCleaning, useUpdateAppCleaning, useDeleteAppCleaning } from "@/hooks/use-app-api";
+import { getListCleaningsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
@@ -231,10 +232,18 @@ export default function Cleanings() {
   };
 
   const onCleaningSubmit = (data: CleaningFormData) => {
+    const callbacks = {
+      onSuccess: () => {
+        setCleaningDialogOpen(false);
+        queryClient.invalidateQueries({ queryKey: getListCleaningsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
+      },
+    };
+
     if (editingCleaningId) {
-      updateCleaningMut.mutate({ id: editingCleaningId, ...data }, { onSuccess: () => setCleaningDialogOpen(false) });
+      updateCleaningMut.mutate({ id: editingCleaningId, ...data }, callbacks);
     } else {
-      createCleaningMut.mutate(data, { onSuccess: () => setCleaningDialogOpen(false) });
+      createCleaningMut.mutate(data, callbacks);
     }
   };
 

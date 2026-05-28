@@ -214,7 +214,11 @@ export default function Reservations() {
   const onSubmit = (data: FormData) => {
     setSaveError(null);
     const callbacks = {
-      onSuccess: () => setDialogOpen(false),
+      onSuccess: () => {
+        setDialogOpen(false);
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey(year) });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
+      },
       onError: () => setSaveError("Error al guardar. Comprueba los datos e inténtalo de nuevo."),
     };
     if (editingId) {
@@ -225,9 +229,15 @@ export default function Reservations() {
   };
 
   const handleDelete = (id: number) => {
-    if (window.confirm("¿Seguro que deseas eliminar esta reserva?")) {
-      deleteMut.mutate(id);
-    }
+    if (!window.confirm("¿Seguro que deseas eliminar esta reserva?")) return;
+
+    deleteMut.mutate(id, {
+      onSuccess: () => {
+        queryClient.setQueryData<Reservation[]>(getListReservationsQueryKey(year), (current) =>
+          current?.filter((reservation) => reservation.id !== id) ?? current
+        );
+      },
+    });
   };
 
   const handleImportClick = () => fileInputRef.current?.click();
