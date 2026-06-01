@@ -10,6 +10,7 @@ export interface Reservation {
   checkOut: string;
   nights: number;
   grossAmount: number;
+  bookingGrossAmount?: number;
   platformFee: number;
   netAmount: number;
   cleaningCost: number;
@@ -25,6 +26,7 @@ export interface CreateReservationInput {
   checkIn: string;
   checkOut: string;
   grossAmount: number;
+  bookingGrossAmount?: number;
   platformFee: number;
   cleaningCost: number;
   notes?: string;

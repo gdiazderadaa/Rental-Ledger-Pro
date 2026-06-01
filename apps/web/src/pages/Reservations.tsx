@@ -26,6 +26,7 @@ const formSchema = z.object({
   checkIn: z.string().min(1, "Fecha de entrada requerida"),
   checkOut: z.string().min(1, "Fecha de salida requerida"),
   grossAmount: z.coerce.number().min(0),
+  bookingGrossAmount: z.coerce.number().min(0).optional(),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
   notes: z.string().optional(),
@@ -53,6 +54,10 @@ function platformLabel(platform: string) {
 }
 
 interface SectionTotals { bruto: number; iva: number; neto: number; limpieza: number; beneficio: number; }
+
+function displayedGrossAmount(r: Reservation) {
+  return r.platform === "booking" && r.bookingGrossAmount !== undefined ? r.bookingGrossAmount : r.grossAmount;
+}
 
 function ReservationsTable({
   rows, onEdit, onDelete, totals, future,
@@ -98,7 +103,7 @@ function ReservationsTable({
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="text-right text-muted-foreground">{formatCurrency(r.grossAmount)}</TableCell>
+                <TableCell className="text-right text-muted-foreground">{formatCurrency(displayedGrossAmount(r))}</TableCell>
                 <TableCell className="text-right text-destructive text-sm">
                   {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
                 </TableCell>
@@ -220,10 +225,10 @@ export default function Reservations() {
       checkIn: res.checkIn,
       checkOut: res.checkOut,
       grossAmount: res.grossAmount,
+      bookingGrossAmount: res.bookingGrossAmount,
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
       notes: res.notes || "",
-      bookingGrossAmount: undefined,
     });
     setDialogOpen(true);
   };
@@ -290,7 +295,7 @@ export default function Reservations() {
     const totalLimpieza = rows.reduce((s, r) => s + r.cleaningCost, 0);
     const totalNeto = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
-      bruto: financial.reduce((s, r) => s + r.grossAmount, 0),
+      bruto: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
       iva: financial.reduce((s, r) => s + r.platformFee, 0),
       neto: totalNeto,
       limpieza: totalLimpieza,
