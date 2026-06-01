@@ -11,10 +11,10 @@ import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, 
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
-const AIRBNB_VAT_RATE = 0.24;
-const BOOKING_VAT_RATE = 0.21;
-const BOOKING_COMMISSION_RATE = 0.15;
-const PAYMENT_COMMISSION_RATE = 0.013;
+const VAT_RATE = 0.24; // IVA aplicable al bruto ingresado
+const BOOKING_COMMISSIONS_VAT_RATE = 0.21; // IVA sobre las comisiones de Booking
+const BOOKING_COMMISSION_RATE = 0.15; // Comisión de Booking
+const BOOKING_PAYMENT_FEE_RATE = 0.013; // Comisión de pago de Booking
 const LONG_STAY_THRESHOLD = 15;
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CLEANING_COST_SHORT = 55;
@@ -165,9 +165,9 @@ export default function Reservations() {
     const bookingGross = Number(watchedBookingGross) || 0;
     if (watchedPlatform === "booking" && bookingGross > 0) {
       // 1) calcular comisiones sobre el bruto de Booking
-      const paymentFee = bookingGross * PAYMENT_COMMISSION_RATE;
+      const paymentFee = bookingGross * BOOKING_PAYMENT_FEE_RATE;
       const bookingFee = bookingGross * BOOKING_COMMISSION_RATE;
-      const vatOnFees = (paymentFee + bookingFee) * BOOKING_VAT_RATE;
+      const vatOnFees = (paymentFee + bookingFee) * BOOKING_COMMISSIONS_VAT_RATE;
       const bookingNet = bookingGross - paymentFee - bookingFee - vatOnFees;
       setValue("grossAmount", parseFloat(bookingNet.toFixed(2)));
     }
@@ -176,7 +176,7 @@ export default function Reservations() {
   useEffect(() => {
     const gross = Number(watchedGross) || 0;
     if (watchedPlatform === "booking" || watchedPlatform === "airbnb") {
-      setValue("platformFee", parseFloat((gross * AIRBNB_VAT_RATE).toFixed(2)));
+      setValue("platformFee", parseFloat((gross * VAT_RATE).toFixed(2)));
     } else {
       setValue("platformFee", 0);
     }
