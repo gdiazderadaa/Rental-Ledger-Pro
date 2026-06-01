@@ -11,7 +11,10 @@ import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, 
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
-const IVA_RATE = 0.24;
+const AIRBNB_VAT_RATE = 0.24;
+const BOOKING_VAT_RATE = 0.21;
+const BOOKING_COMMISSION_RATE = 0.15;
+const PAYMENT_COMMISSION_RATE = 0.013;
 const LONG_STAY_THRESHOLD = 15;
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CLEANING_COST_SHORT = 55;
@@ -28,7 +31,7 @@ const formSchema = z.object({
   notes: z.string().optional(),
 });
 
-type FormData = z.infer<typeof formSchema>;
+type FormData = z.infer<typeof formSchema> & { bookingGrossAmount?: number };
 
 interface ImportResult {
   message: string;
@@ -149,13 +152,26 @@ export default function Reservations() {
 
   const watchedPlatform = useWatch({ control, name: "platform" });
   const watchedGross = useWatch({ control, name: "grossAmount" });
+  const watchedBookingGross = useWatch({ control, name: "bookingGrossAmount" });
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
   const watchedCheckOut = useWatch({ control, name: "checkOut" });
 
   useEffect(() => {
+    const bookingGross = Number(watchedBookingGross) || 0;
+    if (watchedPlatform === "booking" && bookingGross > 0) {
+      // 1) calcular comisiones sobre el bruto de Booking
+      const paymentFee = bookingGross * PAYMENT_COMMISSION_RATE;
+      const bookingFee = bookingGross * BOOKING_COMMISSION_RATE;
+      const vatOnFees = (paymentFee + bookingFee) * BOOKING_VAT_RATE;
+      const bookingNet = bookingGross - paymentFee - bookingFee - vatOnFees;
+      setValue("grossAmount", parseFloat(bookingNet.toFixed(2)));
+    }
+  }, [watchedBookingGross, watchedPlatform, setValue]);
+
+  useEffect(() => {
     const gross = Number(watchedGross) || 0;
     if (watchedPlatform === "booking" || watchedPlatform === "airbnb") {
-      setValue("platformFee", parseFloat((gross * IVA_RATE).toFixed(2)));
+      setValue("platformFee", parseFloat((gross * AIRBNB_VAT_RATE).toFixed(2)));
     } else {
       setValue("platformFee", 0);
     }
@@ -191,7 +207,7 @@ export default function Reservations() {
   const openCreate = () => {
     setEditingId(null);
     setSaveError(null);
-    reset({ platform: "booking", grossAmount: 0, platformFee: 0, cleaningCost: 0, notes: "", guestName: "", checkIn: "", checkOut: "" });
+    reset({ platform: "booking", grossAmount: 0, platformFee: 0, cleaningCost: 0, notes: "", guestName: "", checkIn: "", checkOut: "", bookingGrossAmount: undefined });
     setDialogOpen(true);
   };
 
@@ -207,6 +223,7 @@ export default function Reservations() {
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
       notes: res.notes || "",
+      bookingGrossAmount: undefined,
     });
     setDialogOpen(true);
   };
@@ -388,7 +405,16 @@ export default function Reservations() {
                 Visita propia — sin ingresos de alquiler. Solo se registra el coste de limpieza.
               </p>
             ) : (
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {watchedPlatform === "booking" && (
+                  <div className="space-y-2">
+                    <Label>Bruto Booking (€)</Label>
+                    <Input type="number" step="0.01" {...register("bookingGrossAmount")} />
+                    <p className="text-xs text-muted-foreground">
+                      Si lo rellenas, se calculará el bruto que recibes tras restar 15% de comisión, 1.3% de pago y 21% de IVA sobre las comisiones.
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label>Precio Bruto (€)</Label>
                   <Input type="number" step="0.01" {...register("grossAmount")} />
