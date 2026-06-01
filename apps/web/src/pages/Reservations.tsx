@@ -43,7 +43,7 @@ interface ImportResult {
   errors: string[];
 }
 
-function beneficio(r: Reservation) {
+function profit(r: Reservation) {
   return r.netAmount - r.cleaningCost;
 }
 
@@ -53,10 +53,15 @@ function platformLabel(platform: string) {
   return platform.charAt(0).toUpperCase() + platform.slice(1);
 }
 
-interface SectionTotals { bruto: number; iva: number; neto: number; limpieza: number; beneficio: number; }
+interface SectionTotals { gross: number; vat: number; net: number; cleaning: number; profit: number; }
 
 function displayedGrossAmount(r: Reservation) {
   return r.platform === "booking" && r.bookingGrossAmount !== undefined ? r.bookingGrossAmount : r.grossAmount;
+}
+
+function profitPercentage(profitAmount: number, grossAmount: number) {
+  if (grossAmount <= 0) return 0;
+  return (profitAmount / grossAmount) * 100;
 }
 
 function ReservationsTable({
@@ -111,7 +116,7 @@ function ReservationsTable({
                 <TableCell className="text-right text-orange-600 text-sm">
                   {r.cleaningCost > 0 ? `-${formatCurrency(r.cleaningCost)}` : <span className="text-muted-foreground">—</span>}
                 </TableCell>
-                <TableCell className="text-right font-bold text-primary">{formatCurrency(beneficio(r))}</TableCell>
+                <TableCell className="text-right font-bold text-primary">{formatCurrency(profit(r))} <span className="font-normal text-muted-foreground">({profitPercentage(profit(r), displayedGrossAmount(r)).toFixed(1)}%)</span></TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1">
                     <Button variant="ghost" size="icon" onClick={() => onEdit(r)}><Edit2 size={16} /></Button>
@@ -124,11 +129,11 @@ function ReservationsTable({
         </Table>
       </div>
       <div className="border-t bg-muted/20 px-4 py-2.5 flex flex-wrap gap-4 justify-end text-xs">
-        <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(totals.bruto)}</strong></span>
-        <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(totals.iva)}</strong></span>
-        <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(totals.neto)}</strong></span>
-        <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(totals.limpieza)}</strong></span>
-        <span className="text-muted-foreground">Beneficio: <strong className={`text-sm ${future ? "text-blue-600" : "text-primary"}`}>{formatCurrency(totals.beneficio)}</strong></span>
+        <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(totals.gross)}</strong></span>
+        <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(totals.vat)}</strong></span>
+        <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(totals.net)}</strong></span>
+        <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(totals.cleaning)}</strong></span>
+        <span className="text-muted-foreground">Beneficio: <strong className={`text-sm ${future ? "text-blue-600" : "text-primary"}`}>{formatCurrency(totals.profit)}</strong> <span className="font-normal text-muted-foreground">({profitPercentage(totals.profit, totals.gross).toFixed(1)}%)</span></span>
       </div>
     </>
   );
@@ -292,14 +297,14 @@ export default function Reservations() {
 
   function sectionTotals(rows: typeof pastRes) {
     const financial = rows.filter(r => r.platform !== "own");
-    const totalLimpieza = rows.reduce((s, r) => s + r.cleaningCost, 0);
-    const totalNeto = financial.reduce((s, r) => s + r.netAmount, 0);
+    const totalCleaning = rows.reduce((s, r) => s + r.cleaningCost, 0);
+    const totalNet = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
-      bruto: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
-      iva: financial.reduce((s, r) => s + r.platformFee, 0),
-      neto: totalNeto,
-      limpieza: totalLimpieza,
-      beneficio: totalNeto - totalLimpieza,
+      gross: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
+      vat: financial.reduce((s, r) => s + r.platformFee, 0),
+      net: totalNet,
+      cleaning: totalCleaning,
+      profit: totalNet - totalCleaning,
     };
   }
 
