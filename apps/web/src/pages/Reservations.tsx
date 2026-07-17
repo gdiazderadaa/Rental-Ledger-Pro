@@ -538,44 +538,38 @@ function ReservationListWidgets({
   const totalNights = reservations.reduce((sum, r) => sum + r.nights, 0);
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-      <Card className="shadow-sm border-border/60">
-        <CardContent className="p-5 space-y-4">
-          <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Reservas {year}</p>
-            <p className="text-3xl font-extrabold text-foreground">{totalReservations}</p>
+    <div className="space-y-3">
+      <div className="rounded-lg border border-border/60 bg-muted/10 px-3 py-2.5">
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div className="inline-flex items-baseline gap-2">
+            <span className="text-sm text-muted-foreground">Reservas</span>
+            <span className="text-2xl font-extrabold text-foreground leading-none">{totalReservations}</span>
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {byPlatform.map((row) => (
-              <div key={`reservations-${row.platform}`} className="flex items-center justify-between text-sm">
-                <Badge variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
-                  {platformLabel(row.platform)}
-                </Badge>
-                <span className="font-semibold text-foreground">{row.reservations}</span>
-              </div>
+              <Badge key={`reservations-tag-${row.platform}`} variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                {platformLabel(row.platform)}: {row.reservations}
+              </Badge>
             ))}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      <Card className="shadow-sm border-border/60">
-        <CardContent className="p-5 space-y-4">
-          <div>
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">Noches reservadas {year}</p>
-            <p className="text-3xl font-extrabold text-foreground">{totalNights}</p>
+      <div className="rounded-lg border border-border/60 bg-muted/10 px-3 py-2.5">
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div className="inline-flex items-baseline gap-2">
+            <span className="text-sm text-muted-foreground">Noches</span>
+            <span className="text-2xl font-extrabold text-foreground leading-none">{totalNights}</span>
           </div>
-          <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {byPlatform.map((row) => (
-              <div key={`nights-${row.platform}`} className="flex items-center justify-between text-sm">
-                <Badge variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
-                  {platformLabel(row.platform)}
-                </Badge>
-                <span className="font-semibold text-foreground">{row.nights} noches</span>
-              </div>
+              <Badge key={`nights-tag-${row.platform}`} variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                {platformLabel(row.platform)}: {row.nights}
+              </Badge>
             ))}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }
