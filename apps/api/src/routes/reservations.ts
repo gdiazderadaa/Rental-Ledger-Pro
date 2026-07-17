@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
+const DEFAULT_CLEANER_NAME = "Nevi";
 
 function mapReservation(r: typeof reservationsTable.$inferSelect) {
   return {
@@ -80,6 +81,7 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
   await db.insert(cleaningsTable).values({
     date: checkOut,
     cost: cost.toString(),
+    cleanerName: DEFAULT_CLEANER_NAME,
     reservationId,
     year,
     month,

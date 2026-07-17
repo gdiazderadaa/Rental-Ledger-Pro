@@ -15,10 +15,21 @@ interface ExpensesConfig {
   monthlyAmount: number;
 }
 
+interface OneOffExpense {
+  id: number;
+  date: string;
+  amount: number;
+  concept: string;
+  notes?: string | null;
+  year: number;
+  month: number;
+}
+
 export default function Summary() {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
+  const [oneOffExpenses, setOneOffExpenses] = useState<OneOffExpense[]>([]);
   const [mode, setMode] = useState<"ytd" | "full">("ytd");
   const isCurrentYear = year === currentYear;
   const useYtd = isCurrentYear && mode === "ytd";
@@ -30,6 +41,13 @@ export default function Summary() {
       .then((d) => setExpensesConfig(d))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/expenses/one-off?year=${year}`)
+      .then((r) => r.json())
+      .then((d) => setOneOffExpenses(d))
+      .catch(() => {});
+  }, [year]);
 
   const calculatePeriodExpenses = () => {
     if (!expensesConfig.length) return 0;
@@ -95,6 +113,21 @@ export default function Summary() {
     return count > 0 ? total / count : 0;
   };
 
+  const getOneOffForMonth = (monthNum: number) => {
+    const today = new Date().toISOString().split("T")[0];
+    return oneOffExpenses
+      .filter((e) => e.month === monthNum)
+      .filter((e) => !useYtd || e.date <= today)
+      .reduce((sum, e) => sum + e.amount, 0);
+  };
+
+  const calculateOneOffExpenses = () => {
+    const today = new Date().toISOString().split("T")[0];
+    return oneOffExpenses
+      .filter((e) => !useYtd || e.date <= today)
+      .reduce((sum, e) => sum + e.amount, 0);
+  };
+
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
   const chartData = summary?.byMonth.map(m => ({
@@ -102,10 +135,13 @@ export default function Summary() {
     booking: m.byPlatform?.booking || 0,
     airbnb: m.byPlatform?.airbnb || 0,
     private: m.byPlatform?.private || 0,
-    expenses: getExpenseForMonth(m.month),
+    recurringExpenses: getExpenseForMonth(m.month),
+    oneOffExpenses: getOneOffForMonth(m.month),
   })) || [];
 
-  const totalGastos = calculatePeriodExpenses();
+  const totalRecurringExpenses = calculatePeriodExpenses();
+  const totalOneOffExpenses = calculateOneOffExpenses();
+  const totalGastos = totalRecurringExpenses + totalOneOffExpenses;
   const totalBeneficio = summary ? summary.totalNet - summary.totalCleaningCosts : 0;
   const totalBalance = totalBeneficio - totalGastos;
 
@@ -166,7 +202,7 @@ export default function Summary() {
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
 
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-4">
             <Card className="bg-gradient-to-br from-primary to-primary/90 text-primary-foreground shadow-lg shadow-primary/20 border-0">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
@@ -219,10 +255,22 @@ export default function Summary() {
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos</p>
-                    <h3 className="text-2xl font-bold text-amber-600 mt-1">-{formatCurrency(totalGastos)}</h3>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos Recurrentes</p>
+                    <h3 className="text-2xl font-bold text-amber-600 mt-1">-{formatCurrency(totalRecurringExpenses)}</h3>
                   </div>
                   <div className="p-2 bg-amber-50 text-amber-600 rounded-lg"><Zap size={20} /></div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="hover:shadow-md transition-shadow">
+              <CardContent className="p-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos Puntuales</p>
+                    <h3 className="text-2xl font-bold text-fuchsia-600 mt-1">-{formatCurrency(totalOneOffExpenses)}</h3>
+                  </div>
+                  <div className="p-2 bg-fuchsia-50 text-fuchsia-600 rounded-lg"><Receipt size={20} /></div>
                 </div>
               </CardContent>
             </Card>
@@ -251,7 +299,9 @@ export default function Summary() {
             <span className="text-muted-foreground">−</span>
             <span className="px-3 py-1 bg-orange-50 text-orange-700 rounded-full font-medium">Limpieza {formatCurrency(summary.totalCleaningCosts)}</span>
             <span className="text-muted-foreground">−</span>
-            <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full font-medium">Gastos {formatCurrency(totalGastos)}</span>
+            <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full font-medium">G. Recurrentes {formatCurrency(totalRecurringExpenses)}</span>
+            <span className="text-muted-foreground">−</span>
+            <span className="px-3 py-1 bg-fuchsia-50 text-fuchsia-700 rounded-full font-medium">G. Puntuales {formatCurrency(totalOneOffExpenses)}</span>
             <span className="text-muted-foreground">=</span>
             <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full font-bold">Balance {formatCurrency(totalBalance)}</span>
           </div>
@@ -274,17 +324,36 @@ export default function Summary() {
                         contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
                         formatter={(value: number, name: string) => [
                           formatCurrency(value),
-                          name === "booking" ? "Booking" : name === "airbnb" ? "Airbnb" : name === "private" ? "Privado" : "Gastos"
+                          name === "booking"
+                            ? "Booking"
+                            : name === "airbnb"
+                              ? "Airbnb"
+                              : name === "private"
+                                ? "Privado"
+                                : name === "recurringExpenses"
+                                  ? "Gastos Recurrentes"
+                                  : "Gastos Puntuales"
                         ]}
                       />
                       <Legend
-                        formatter={(value) => value === "booking" ? "Booking" : value === "airbnb" ? "Airbnb" : value === "private" ? "Privado" : "Gastos"}
+                        formatter={(value) =>
+                          value === "booking"
+                            ? "Booking"
+                            : value === "airbnb"
+                              ? "Airbnb"
+                              : value === "private"
+                                ? "Privado"
+                                : value === "recurringExpenses"
+                                  ? "Gastos Recurrentes"
+                                  : "Gastos Puntuales"
+                        }
                         wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
                       />
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      <Line type="monotone" dataKey="expenses" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />
+                      <Line type="monotone" dataKey="recurringExpenses" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />
+                      <Line type="monotone" dataKey="oneOffExpenses" stroke="#d946ef" strokeWidth={2} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>

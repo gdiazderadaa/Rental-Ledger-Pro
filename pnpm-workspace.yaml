@@ -5,6 +5,9 @@ packages:
   - lib/api-zod
   - lib/db
 
+allowBuilds:
+  esbuild: true
+
 autoInstallPeers: false
 
 catalog:

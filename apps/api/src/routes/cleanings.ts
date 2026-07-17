@@ -5,6 +5,7 @@ import { eq, and } from "drizzle-orm";
 import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
+const DEFAULT_CLEANER_NAME = "Nevi";
 
 function mapCleaning(c: typeof cleaningsTable.$inferSelect) {
   return {
@@ -28,6 +29,7 @@ function mapWithdrawal(w: typeof withdrawalsTable.$inferSelect) {
     id: w.id,
     date: w.date,
     amount: parseFloat(w.amount),
+    cleanerName: w.cleanerName,
     notes: w.notes,
     year: w.year,
     month: w.month,
@@ -134,8 +136,10 @@ router.post("/cleanings/:id/pay", async (req, res) => {
 
 router.get("/withdrawals", async (req, res) => {
   const year = req.query.year ? parseInt(req.query.year as string) : undefined;
+  const cleanerName = typeof req.query.cleanerName === "string" ? req.query.cleanerName.trim() : "";
   let conditions = [];
   if (year !== undefined) conditions.push(eq(withdrawalsTable.year, year));
+  if (cleanerName) conditions.push(eq(withdrawalsTable.cleanerName, cleanerName));
 
   const rows = await db.select().from(withdrawalsTable)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -159,6 +163,7 @@ router.post("/withdrawals", async (req, res) => {
   const [row] = await db.insert(withdrawalsTable).values({
     ...data,
     amount: data.amount.toString(),
+    cleanerName: data.cleanerName || DEFAULT_CLEANER_NAME,
     year,
     month,
   }).returning();
@@ -200,6 +205,7 @@ router.post("/cleanings/backfill", async (_req, res) => {
     await db.insert(cleaningsTable).values({
       date: r.checkOut,
       cost: cost.toString(),
+      cleanerName: DEFAULT_CLEANER_NAME,
       reservationId: r.id,
       year,
       month,

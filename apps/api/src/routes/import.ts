@@ -11,6 +11,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 const CLEANING_COST_SHORT = 55;
 const CLEANING_COST_LONG = 75;
 const LONG_STAY_THRESHOLD = 15;
+const DEFAULT_CLEANER_NAME = "Nevi";
 
 function excelDateToISO(serial: number): string {
   const utcDays = serial - 25569;
@@ -79,6 +80,7 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
   await db.insert(cleaningsTable).values({
     date: checkOut,
     cost: cost.toString(),
+    cleanerName: DEFAULT_CLEANER_NAME,
     reservationId,
     year,
     month,
@@ -262,6 +264,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
         await db.insert(withdrawalsTable).values({
           date,
           amount: rawAmount.toString(),
+          cleanerName: DEFAULT_CLEANER_NAME,
           year,
           month,
         });

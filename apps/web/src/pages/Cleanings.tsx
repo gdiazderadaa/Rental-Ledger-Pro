@@ -11,6 +11,8 @@ import { Layout } from "@/components/layout/Layout";
 import { Plus, Trash2, Edit2, Sparkles, ArrowDownLeft, CalendarDays, Settings2, Check } from "lucide-react";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const DEFAULT_CLEANER_NAME = "Nevi";
+const ALL_CLEANERS_VALUE = "__ALL__";
 
 interface PricingConfig {
   id: number;
@@ -53,7 +55,7 @@ async function apiDeletePricing(id: number): Promise<void> {
 const cleaningFormSchema = z.object({
   date: z.string().min(1, "Fecha requerida"),
   cost: z.coerce.number().min(0),
-  cleanerName: z.string().optional(),
+  cleanerName: z.string().trim().min(1, "Cleaner requerido").default(DEFAULT_CLEANER_NAME),
   reservationId: z.coerce.number().nullable().optional(),
   notes: z.string().optional(),
   isCustomPrice: z.boolean().optional().default(false),
@@ -62,6 +64,7 @@ const cleaningFormSchema = z.object({
 const withdrawalFormSchema = z.object({
   date: z.string().min(1, "Fecha requerida"),
   amount: z.coerce.number().min(0.01, "El importe debe ser mayor que 0"),
+  cleanerName: z.string().trim().min(1, "Cleaner requerido").default(DEFAULT_CLEANER_NAME),
   notes: z.string().optional(),
 });
 
@@ -72,6 +75,7 @@ interface Withdrawal {
   id: number;
   date: string;
   amount: number;
+  cleanerName: string;
   notes?: string | null;
   year: number;
   month: number;
@@ -89,6 +93,7 @@ interface Reservation {
 
 export default function Cleanings() {
   const [year, setYear] = useState(new Date().getFullYear());
+  const [cleanerFilter, setCleanerFilter] = useState(ALL_CLEANERS_VALUE);
   const queryClient = useQueryClient();
 
   const { data: cleanings, isLoading: cleaningsLoading } = useCleanings(year);
@@ -203,18 +208,52 @@ export default function Cleanings() {
 
   const withdrawalForm = useForm<WithdrawalFormData>({
     resolver: zodResolver(withdrawalFormSchema),
-    defaultValues: { amount: 0, date: new Date().toISOString().split("T")[0] },
+    defaultValues: { amount: 0, date: new Date().toISOString().split("T")[0], cleanerName: DEFAULT_CLEANER_NAME },
   });
 
-  const totalCleaningPot = (cleanings ?? []).reduce((s, c) => s + c.cost, 0);
+  const normalizeCleanerName = (name?: string | null) => {
+    const normalized = (name ?? "").trim();
+    return normalized.length > 0 ? normalized : DEFAULT_CLEANER_NAME;
+  };
+
+  const cleanerOptions = Array.from(new Set([
+    ...(cleanings ?? []).map((c) => normalizeCleanerName(c.cleanerName)),
+    ...withdrawals.map((w) => normalizeCleanerName(w.cleanerName)),
+  ])).sort((a, b) => a.localeCompare(b));
+  const withdrawalCleanerOptions = cleanerOptions.length > 0 ? cleanerOptions : [DEFAULT_CLEANER_NAME];
+
+  const allCleanings = cleanings ?? [];
+  const totalCleaningPot = allCleanings.reduce((s, c) => s + c.cost, 0);
   const totalWithdrawn = withdrawals.reduce((s, w) => s + w.amount, 0);
-  const pendingBote = Math.max(0, totalCleaningPot - totalWithdrawn);
+
+  const filteredCleanings = cleanerFilter === ALL_CLEANERS_VALUE
+    ? allCleanings
+    : allCleanings.filter((c) => normalizeCleanerName(c.cleanerName) === cleanerFilter);
+  const filteredWithdrawals = cleanerFilter === ALL_CLEANERS_VALUE
+    ? withdrawals
+    : withdrawals.filter((w) => normalizeCleanerName(w.cleanerName) === cleanerFilter);
+
+  const pendingBote = Math.max(
+    0,
+    filteredCleanings.reduce((s, c) => s + c.cost, 0) - filteredWithdrawals.reduce((s, w) => s + w.amount, 0)
+  );
+
+  const selectedWithdrawalCleaner = normalizeCleanerName(withdrawalForm.watch("cleanerName"));
+  const selectedCleanerPendingBote = Math.max(
+    0,
+    allCleanings
+      .filter((c) => normalizeCleanerName(c.cleanerName) === selectedWithdrawalCleaner)
+      .reduce((s, c) => s + c.cost, 0)
+      - withdrawals
+      .filter((w) => normalizeCleanerName(w.cleanerName) === selectedWithdrawalCleaner)
+      .reduce((s, w) => s + w.amount, 0)
+  );
 
   const openCreateCleaning = () => {
     setEditingCleaningId(null);
     const currentPricing = pricingList[pricingList.length - 1];
     const defaultCost = currentPricing?.shortStayCost ?? 55;
-    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: defaultCost, cleanerName: "", reservationId: null, notes: "", isCustomPrice: false });
+    cleaningForm.reset({ date: new Date().toISOString().split("T")[0], cost: defaultCost, cleanerName: DEFAULT_CLEANER_NAME, reservationId: null, notes: "", isCustomPrice: false });
     setCleaningDialogOpen(true);
   };
 
@@ -223,7 +262,7 @@ export default function Cleanings() {
     cleaningForm.reset({ 
       date: c.date, 
       cost: c.cost, 
-      cleanerName: c.cleanerName || "", 
+      cleanerName: normalizeCleanerName(c.cleanerName), 
       reservationId: c.reservationId || null,
       notes: c.notes || "", 
       isCustomPrice: c.isCustomPrice ?? false 
@@ -232,6 +271,11 @@ export default function Cleanings() {
   };
 
   const onCleaningSubmit = (data: CleaningFormData) => {
+    const payload = {
+      ...data,
+      reservationId: data.reservationId ?? undefined,
+    };
+
     const callbacks = {
       onSuccess: () => {
         setCleaningDialogOpen(false);
@@ -241,9 +285,9 @@ export default function Cleanings() {
     };
 
     if (editingCleaningId) {
-      updateCleaningMut.mutate({ id: editingCleaningId, ...data }, callbacks);
+      updateCleaningMut.mutate({ id: editingCleaningId, ...payload }, callbacks);
     } else {
-      createCleaningMut.mutate(data, callbacks);
+      createCleaningMut.mutate(payload, callbacks);
     }
   };
 
@@ -252,7 +296,8 @@ export default function Cleanings() {
   };
 
   const openWithdrawal = () => {
-    withdrawalForm.reset({ date: new Date().toISOString().split("T")[0], amount: 0, notes: "" });
+    const preferredCleaner = cleanerFilter === ALL_CLEANERS_VALUE ? DEFAULT_CLEANER_NAME : cleanerFilter;
+    withdrawalForm.reset({ date: new Date().toISOString().split("T")[0], amount: 0, cleanerName: preferredCleaner, notes: "" });
     setWithdrawalDialogOpen(true);
   };
 
@@ -318,7 +363,22 @@ export default function Cleanings() {
           <CardContent className="p-6 flex items-center justify-between">
             <div>
               <p className={`text-sm font-medium mb-1 ${pendingBote > 0 ? "text-white/80" : "text-muted-foreground"}`}>Disponible para retirar</p>
+              <div className="mb-3">
+                <Select
+                  value={cleanerFilter}
+                  onChange={(e) => setCleanerFilter(e.target.value)}
+                  className="h-8 text-xs w-48 bg-white text-slate-900 border-white/70"
+                >
+                  <option value={ALL_CLEANERS_VALUE}>Todos los cleaners</option>
+                  {cleanerOptions.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </Select>
+              </div>
               <h2 className="text-3xl font-extrabold">{formatCurrency(pendingBote)}</h2>
+              <p className={`text-xs mt-1 ${pendingBote > 0 ? "text-white/70" : "text-muted-foreground"}`}>
+                {cleanerFilter === ALL_CLEANERS_VALUE ? "Vista total" : `Filtrado por ${cleanerFilter}`}
+              </p>
             </div>
             <Button
               onClick={openWithdrawal}
@@ -355,6 +415,7 @@ export default function Cleanings() {
                   <TableRow>
                     <TableHead>Fecha</TableHead>
                     <TableHead>Reserva</TableHead>
+                    <TableHead>Limpiadora</TableHead>
                     <TableHead className="text-right font-bold">Coste</TableHead>
                     <TableHead className="text-right">Acciones</TableHead>
                   </TableRow>
@@ -364,8 +425,9 @@ export default function Cleanings() {
                     <TableRow key={c.id} className="group">
                       <TableCell className="font-medium">{formatDate(c.date)}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">
-                        {c.reservationId ? `#${c.reservationId}` : c.cleanerName || "—"}
+                        {c.reservationId ? `#${c.reservationId}` : "—"}
                       </TableCell>
+                      <TableCell className="text-muted-foreground text-sm">{normalizeCleanerName(c.cleanerName)}</TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
                           {c.isCustomPrice && (
@@ -415,6 +477,7 @@ export default function Cleanings() {
                 <TableHeader className="bg-muted/30">
                   <TableRow>
                     <TableHead>Fecha</TableHead>
+                    <TableHead>Retirado por</TableHead>
                     <TableHead>Notas</TableHead>
                     <TableHead className="text-right font-bold">Importe</TableHead>
                     <TableHead className="text-right">Acciones</TableHead>
@@ -424,6 +487,7 @@ export default function Cleanings() {
                   {withdrawals.map((w) => (
                     <TableRow key={w.id} className="group">
                       <TableCell className="font-medium">{formatDate(w.date)}</TableCell>
+                      <TableCell className="text-muted-foreground text-sm">{normalizeCleanerName(w.cleanerName)}</TableCell>
                       <TableCell className="text-muted-foreground text-sm">{w.notes || "—"}</TableCell>
                       <TableCell className="text-right font-bold text-blue-600">{formatCurrency(w.amount)}</TableCell>
                       <TableCell className="text-right">
@@ -464,14 +528,17 @@ export default function Cleanings() {
               <option value="">Sin reserva</option>
               {reservations.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.guestName} ({r.platform}) - {new Date(r.checkIn).toLocaleDateString()} a {new Date(r.checkOut).toLocaleDateString()}
+                  {r.guestName} ({r.platform}) - {new Date(r.checkIn).toLocaleDateString("es-ES")} a {new Date(r.checkOut).toLocaleDateString("es-ES")}
                 </option>
               ))}
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Responsable (Opcional)</Label>
+            <Label>Cleaner</Label>
             <Input {...cleaningForm.register("cleanerName")} placeholder="Nombre de quien limpió" />
+            {cleaningForm.formState.errors.cleanerName && (
+              <p className="text-xs text-destructive">{cleaningForm.formState.errors.cleanerName.message}</p>
+            )}
           </div>
           <div className="space-y-2">
             <Label>Notas</Label>
@@ -632,7 +699,7 @@ export default function Cleanings() {
         <form onSubmit={withdrawalForm.handleSubmit(onWithdrawalSubmit)} className="space-y-4">
           <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800">
             <p className="text-sm text-emerald-800 dark:text-emerald-300 font-medium">
-              Bote disponible: <span className="font-bold">{formatCurrency(pendingBote)}</span>
+              Bote disponible para {selectedWithdrawalCleaner}: <span className="font-bold">{formatCurrency(selectedCleanerPendingBote)}</span>
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4">
@@ -642,11 +709,22 @@ export default function Cleanings() {
             </div>
             <div className="space-y-2">
               <Label>Importe (€)</Label>
-              <Input type="number" step="0.01" max={pendingBote} {...withdrawalForm.register("amount")} />
+              <Input type="number" step="0.01" max={selectedCleanerPendingBote} {...withdrawalForm.register("amount")} />
               {withdrawalForm.formState.errors.amount && (
                 <p className="text-xs text-destructive">{withdrawalForm.formState.errors.amount.message}</p>
               )}
             </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Limpiadora</Label>
+            <Select {...withdrawalForm.register("cleanerName")}>
+              {withdrawalCleanerOptions.map((cleanerName) => (
+                <option key={cleanerName} value={cleanerName}>{cleanerName}</option>
+              ))}
+            </Select>
+            {withdrawalForm.formState.errors.cleanerName && (
+              <p className="text-xs text-destructive">{withdrawalForm.formState.errors.cleanerName.message}</p>
+            )}
           </div>
           <div className="space-y-2">
             <Label>Notas (Opcional)</Label>

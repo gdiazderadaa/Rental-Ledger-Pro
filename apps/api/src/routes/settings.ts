@@ -1,6 +1,13 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { pricingConfigTable, insertPricingConfigSchema, expensesConfigTable, insertExpensesConfigSchema } from "@workspace/db";
+import {
+  pricingConfigTable,
+  insertPricingConfigSchema,
+  expensesConfigTable,
+  insertExpensesConfigSchema,
+  oneOffExpensesTable,
+  insertOneOffExpenseSchema,
+} from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { asc } from "drizzle-orm";
 
@@ -23,6 +30,19 @@ function mapExpensesConfig(c: typeof expensesConfigTable.$inferSelect) {
     effectiveFrom: c.effectiveFrom,
     monthlyAmount: parseFloat(c.monthlyAmount),
     createdAt: c.createdAt,
+  };
+}
+
+function mapOneOffExpense(e: typeof oneOffExpensesTable.$inferSelect) {
+  return {
+    id: e.id,
+    date: e.date,
+    amount: parseFloat(e.amount),
+    concept: e.concept,
+    notes: e.notes,
+    year: e.year,
+    month: e.month,
+    createdAt: e.createdAt,
   };
 }
 
@@ -165,6 +185,85 @@ router.put("/settings/expenses/:id", async (req, res) => {
 router.delete("/settings/expenses/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   await db.delete(expensesConfigTable).where(eq(expensesConfigTable.id, id));
+  res.status(204).send();
+});
+
+router.get("/expenses/one-off", async (req, res) => {
+  const year = req.query.year ? parseInt(req.query.year as string) : undefined;
+
+  const rows = await db
+    .select()
+    .from(oneOffExpensesTable)
+    .where(year ? eq(oneOffExpensesTable.year, year) : undefined)
+    .orderBy(asc(oneOffExpensesTable.date), asc(oneOffExpensesTable.id));
+
+  res.json(rows.map(mapOneOffExpense));
+});
+
+router.post("/expenses/one-off", async (req, res) => {
+  const parsed = insertOneOffExpenseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const data = parsed.data;
+  const dateObj = new Date(data.date);
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth() + 1;
+
+  const [row] = await db
+    .insert(oneOffExpensesTable)
+    .values({
+      date: data.date,
+      amount: data.amount.toString(),
+      concept: data.concept,
+      notes: data.notes ?? null,
+      year,
+      month,
+    })
+    .returning();
+
+  res.status(201).json(mapOneOffExpense(row));
+});
+
+router.put("/expenses/one-off/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const parsed = insertOneOffExpenseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const data = parsed.data;
+  const dateObj = new Date(data.date);
+  const year = dateObj.getFullYear();
+  const month = dateObj.getMonth() + 1;
+
+  const [row] = await db
+    .update(oneOffExpensesTable)
+    .set({
+      date: data.date,
+      amount: data.amount.toString(),
+      concept: data.concept,
+      notes: data.notes ?? null,
+      year,
+      month,
+    })
+    .where(eq(oneOffExpensesTable.id, id))
+    .returning();
+
+  if (!row) {
+    res.status(404).json({ error: "Gasto puntual no encontrado" });
+    return;
+  }
+
+  res.json(mapOneOffExpense(row));
+});
+
+router.delete("/expenses/one-off/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  await db.delete(oneOffExpensesTable).where(eq(oneOffExpensesTable.id, id));
   res.status(204).send();
 });
 
