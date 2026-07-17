@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, numeric, timestamp, date } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, numeric, timestamp, date, boolean } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 export const reservationsTable = pgTable("reservations", {
@@ -13,6 +13,10 @@ export const reservationsTable = pgTable("reservations", {
   platformFee: numeric("platform_fee", { precision: 10, scale: 2 }).notNull(),
   netAmount: numeric("net_amount", { precision: 10, scale: 2 }).notNull(),
   cleaningCost: numeric("cleaning_cost", { precision: 10, scale: 2 }).notNull(),
+  guestsCount: integer("guests_count").notNull().default(1),
+  needsCrib: boolean("needs_crib").notNull().default(false),
+  needsHighChair: boolean("needs_high_chair").notNull().default(false),
+  needsBabyBath: boolean("needs_baby_bath").notNull().default(false),
   notes: text("notes"),
   year: integer("year").notNull(),
   month: integer("month").notNull(),
@@ -28,6 +32,10 @@ export const insertReservationSchema = z.object({
   bookingGrossAmount: z.coerce.number().min(0).optional(),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
+  guestsCount: z.coerce.number().int().min(1).default(1),
+  needsCrib: z.boolean().optional().default(false),
+  needsHighChair: z.boolean().optional().default(false),
+  needsBabyBath: z.boolean().optional().default(false),
   notes: z.string().nullable().optional(),
 });
 

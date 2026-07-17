@@ -206,6 +206,10 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
           platformFee: platformFee.toString(),
           netAmount: netAmount.toString(),
           cleaningCost: cleaningCost.toString(),
+          guestsCount: 1,
+          needsCrib: false,
+          needsHighChair: false,
+          needsBabyBath: false,
           year,
           month,
         }).returning();

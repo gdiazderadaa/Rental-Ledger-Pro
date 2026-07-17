@@ -7,7 +7,7 @@ import { useReservations, useCreateAppReservation, useUpdateAppReservation, useD
 import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock } from "lucide-react";
+import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays } from "lucide-react";
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
@@ -29,6 +29,10 @@ const formSchema = z.object({
   bookingGrossAmount: z.coerce.number().min(0).optional(),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
+  guestsCount: z.coerce.number().int().min(1, "Mínimo 1 persona"),
+  needsCrib: z.boolean().optional().default(false),
+  needsHighChair: z.boolean().optional().default(false),
+  needsBabyBath: z.boolean().optional().default(false),
   notes: z.string().optional(),
 });
 
@@ -139,8 +143,291 @@ function ReservationsTable({
   );
 }
 
+function monthStartISO(year: number, month: number) {
+  return `${year}-${String(month + 1).padStart(2, "0")}-01`;
+}
+
+function monthEndISO(year: number, month: number) {
+  return new Date(Date.UTC(year, month + 1, 0)).toISOString().slice(0, 10);
+}
+
+function daysInMonth(year: number, month: number) {
+  return new Date(year, month + 1, 0).getDate();
+}
+
+function toISODateUTC(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+function dayISO(year: number, month: number, day: number) {
+  return toISODateUTC(new Date(Date.UTC(year, month, day)));
+}
+
+function maxISODate(a: string, b: string) {
+  return a > b ? a : b;
+}
+
+function minISODate(a: string, b: string) {
+  return a < b ? a : b;
+}
+
+function weekdayOffsetMonday(year: number, month: number) {
+  const sundayBased = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  return (sundayBased + 6) % 7;
+}
+
+function intersectsMonth(r: Reservation, year: number, month: number) {
+  const start = monthStartISO(year, month);
+  const end = monthEndISO(year, month);
+  return r.checkIn <= end && r.checkOut >= start;
+}
+
+function ReservationCalendar({
+  year,
+  reservations,
+  onEdit,
+}: {
+  year: number;
+  reservations: Reservation[];
+  onEdit: (r: Reservation) => void;
+}) {
+  const months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+  const weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  const today = new Date().toISOString().slice(0, 10);
+  const monthRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const dayCellHeight = 86;
+
+  const platformBarColorClass = (platform: Reservation["platform"]) => {
+    if (platform === "booking") return "bg-booking";
+    if (platform === "airbnb") return "bg-airbnb";
+    if (platform === "private") return "bg-private";
+    return "bg-purple-500";
+  };
+
+  const platformLegendLabel = (platform: Reservation["platform"]) => {
+    if (platform === "booking") return "Booking";
+    if (platform === "airbnb") return "Airbnb";
+    if (platform === "private") return "Privado";
+    return "Visita Propia";
+  };
+
+  const reservationBadgeText = (r: Reservation) => {
+    const extras: string[] = [];
+    if (r.needsCrib) extras.push("Cuna");
+    if (r.needsHighChair) extras.push("Trona");
+    if (r.needsBabyBath) extras.push("Bañera bebé");
+    const guestsText = typeof r.guestsCount === "number" && Number.isFinite(r.guestsCount) && r.guestsCount > 0
+      ? ` (${r.guestsCount})`
+      : "";
+    const extrasText = extras.length > 0 ? ` · ${extras.join("/")}` : "";
+    return `${r.guestName}${guestsText}${extrasText}`;
+  };
+
+  useEffect(() => {
+    const targetMonth = year === new Date().getFullYear() ? new Date().getMonth() : 0;
+    const target = monthRefs.current[targetMonth];
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [year]);
+
+  return (
+    <div className="space-y-6">
+      <Card className="shadow-sm border-border/60">
+        <CardContent className="p-4 flex flex-wrap items-center gap-4 text-xs">
+          {(["booking", "airbnb", "private", "own"] as const).map((platform) => (
+            <div key={platform} className="inline-flex items-center gap-2">
+              <span className={`inline-block h-2.5 w-2.5 rounded-full ${platformBarColorClass(platform)}`} />
+              <span className="text-muted-foreground">{platformLegendLabel(platform)}</span>
+            </div>
+          ))}
+          <div className="inline-flex items-center gap-2">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-muted-foreground/50" />
+            <span className="text-muted-foreground">Estancia completada (difuminada)</span>
+          </div>
+          <span className="text-muted-foreground">Pulsa sobre una estancia para editarla.</span>
+        </CardContent>
+      </Card>
+
+      {months.map((monthName, monthIndex) => {
+        const monthReservations = reservations
+          .filter((r) => intersectsMonth(r, year, monthIndex))
+          .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id - b.id);
+
+        const monthDays = daysInMonth(year, monthIndex);
+        const leadingEmpty = weekdayOffsetMonday(year, monthIndex);
+        const monthStart = monthStartISO(year, monthIndex);
+        const monthEnd = monthEndISO(year, monthIndex);
+        const weekCount = Math.ceil((leadingEmpty + monthDays) / 7);
+        const cells = Array.from({ length: leadingEmpty + monthDays }, (_, i) => {
+          if (i < leadingEmpty) return null;
+          const day = i - leadingEmpty + 1;
+          return {
+            day,
+            dateISO: dayISO(year, monthIndex, day),
+          };
+        });
+
+        type WeekSegment = {
+          key: string;
+          reservation: Reservation;
+          week: number;
+          startCol: number;
+          endCol: number;
+          hasCheckinHalf: boolean;
+          hasCheckoutHalf: boolean;
+          lane: number;
+        };
+
+        const weekSegments: WeekSegment[] = [];
+
+        for (const r of monthReservations) {
+          const visibleStart = maxISODate(r.checkIn, monthStart);
+          const visibleEnd = minISODate(r.checkOut, monthEnd);
+          const startDay = Number(visibleStart.slice(8, 10));
+          const endDay = Number(visibleEnd.slice(8, 10));
+          const startIndex = leadingEmpty + startDay - 1;
+          const endIndex = leadingEmpty + endDay - 1;
+          const startWeek = Math.floor(startIndex / 7);
+          const endWeek = Math.floor(endIndex / 7);
+
+          for (let week = startWeek; week <= endWeek; week++) {
+            const rowStart = week * 7;
+            const rowEnd = rowStart + 6;
+            const segStart = Math.max(startIndex, rowStart);
+            const segEnd = Math.min(endIndex, rowEnd);
+            const startCol = segStart % 7;
+            const endCol = segEnd % 7;
+            const hasCheckinHalf = week === startWeek && r.checkIn >= monthStart && r.checkIn <= monthEnd;
+            const hasCheckoutHalf = week === endWeek && r.checkOut >= monthStart && r.checkOut <= monthEnd;
+
+            weekSegments.push({
+              key: `${r.id}-${week}`,
+              reservation: r,
+              week,
+              startCol,
+              endCol,
+              hasCheckinHalf,
+              hasCheckoutHalf,
+              lane: 0,
+            });
+          }
+        }
+
+        // Assign non-overlapping lanes per week (Airbnb-style stacked bars)
+        for (let w = 0; w < weekCount; w++) {
+          const segments = weekSegments
+            .filter((s) => s.week === w)
+            .sort((a, b) => a.startCol - b.startCol || a.endCol - b.endCol);
+          const laneEndCols: number[] = [];
+
+          for (const seg of segments) {
+            let lane = 0;
+            while (lane < laneEndCols.length && seg.startCol <= laneEndCols[lane]) {
+              lane++;
+            }
+            seg.lane = lane;
+            laneEndCols[lane] = seg.endCol;
+          }
+        }
+
+        const maxLane = weekSegments.reduce((m, s) => Math.max(m, s.lane), 0);
+        const laneHeight = 28;
+        const barsTopOffset = 22;
+        const monthGridHeight = weekCount * dayCellHeight;
+
+        return (
+          <div key={monthName} ref={(el) => { monthRefs.current[monthIndex] = el; }}>
+          <Card className="shadow-sm border-border/60">
+            <div className="px-5 py-3 border-b bg-muted/20 flex items-center justify-between">
+              <div className="font-semibold">{monthName} {year}</div>
+              <div className="text-xs text-muted-foreground">{monthReservations.length} reserva{monthReservations.length !== 1 ? "s" : ""}</div>
+            </div>
+            <CardContent className="p-4">
+              <div className="grid grid-cols-7 gap-1 mb-2">
+                {weekdays.map((w) => (
+                  <div key={w} className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide px-1 py-1">
+                    {w}
+                  </div>
+                ))}
+              </div>
+
+              <div className="relative" style={{ height: `${monthGridHeight}px` }}>
+              <div className="grid grid-cols-7 gap-1 h-full">
+                {cells.map((cell, idx) => {
+                  if (!cell) return <div key={`empty-${idx}`} className="rounded-md bg-muted/20" />;
+                  const isToday = cell.dateISO === today;
+
+                  return (
+                    <div
+                      key={cell.dateISO}
+                      className={`rounded-md border p-1.5 ${isToday ? "border-primary bg-primary/5" : "border-border/60 bg-background"}`}
+                    >
+                      <div className={`text-xs font-medium mb-1 ${isToday ? "text-primary" : "text-muted-foreground"}`}>
+                        {cell.day}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="absolute inset-0 pointer-events-none">
+                {weekSegments.map((seg) => {
+                  const completed = seg.reservation.checkOut <= today;
+                  const startsThisSegment = seg.startCol > 0;
+                  const startsInMonth = seg.reservation.checkIn >= monthStart && seg.reservation.checkIn <= monthEnd;
+                  const startsThisBar = startsInMonth && seg.week === Math.floor((leadingEmpty + Number(seg.reservation.checkIn.slice(8, 10)) - 1) / 7);
+                  const segWidthCells = seg.endCol - seg.startCol + 1;
+                  const leftCellOffset = seg.hasCheckinHalf ? 0.5 : 0;
+                  const widthAdjust = (seg.hasCheckinHalf ? 0.5 : 0) + (seg.hasCheckoutHalf ? 0.5 : 0);
+                  const leftPct = ((seg.startCol + leftCellOffset) / 7) * 100;
+                  const widthPct = (Math.max(0.25, segWidthCells - widthAdjust) / 7) * 100;
+                  const top = seg.week * dayCellHeight + barsTopOffset + seg.lane * laneHeight;
+                  const text = startsThisBar ? reservationBadgeText(seg.reservation) : "";
+                  const barColorClass = platformBarColorClass(seg.reservation.platform);
+
+                  return (
+                    <button
+                      key={seg.key}
+                      type="button"
+                      onClick={() => onEdit(seg.reservation)}
+                      className={`absolute h-[25px] text-[10px] leading-[25px] text-left px-1.5 whitespace-nowrap overflow-hidden pointer-events-auto text-white ${barColorClass} ${startsThisSegment ? "rounded-l" : ""} ${seg.hasCheckoutHalf ? "rounded-r" : ""}`}
+                      style={{
+                        left: `${leftPct}%`,
+                        width: `${widthPct}%`,
+                        top: `${top}px`,
+                        opacity: completed ? 0.45 : 0.92,
+                      }}
+                      title={`${reservationBadgeText(seg.reservation)}: ${formatDate(seg.reservation.checkIn)} - ${formatDate(seg.reservation.checkOut)}`}
+                    >
+                      {text}
+                    </button>
+                  );
+                })}
+              </div>
+              </div>
+
+              {monthReservations.length === 0 && (
+                <div className="text-xs text-muted-foreground mt-3">Sin reservas en este mes.</div>
+              )}
+
+              {monthReservations.length > 0 && (
+                <div className="mt-3 text-[11px] text-muted-foreground">
+                  {monthReservations.length} estancia{monthReservations.length !== 1 ? "s" : ""} en {monthName.toLowerCase()} · hasta {maxLane + 1} solape{maxLane + 1 !== 1 ? "s" : ""} por semana.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function Reservations() {
   const [year, setYear] = useState(new Date().getFullYear());
+  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
   const { data: reservations, isLoading } = useReservations(year);
   const createMut = useCreateAppReservation(year);
   const updateMut = useUpdateAppReservation(year);
@@ -157,7 +444,16 @@ export default function Reservations() {
 
   const { register, handleSubmit, reset, setValue, control, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(formSchema),
-    defaultValues: { platform: "booking", grossAmount: 0, platformFee: 0, cleaningCost: 0 },
+    defaultValues: {
+      platform: "booking",
+      grossAmount: 0,
+      platformFee: 0,
+      cleaningCost: 0,
+      guestsCount: 1,
+      needsCrib: false,
+      needsHighChair: false,
+      needsBabyBath: false,
+    },
   });
 
   const watchedPlatform = useWatch({ control, name: "platform" });
@@ -217,7 +513,21 @@ export default function Reservations() {
   const openCreate = () => {
     setEditingId(null);
     setSaveError(null);
-    reset({ platform: "booking", grossAmount: 0, platformFee: 0, cleaningCost: 0, notes: "", guestName: "", checkIn: "", checkOut: "", bookingGrossAmount: undefined });
+    reset({
+      platform: "booking",
+      grossAmount: 0,
+      platformFee: 0,
+      cleaningCost: 0,
+      guestsCount: 1,
+      needsCrib: false,
+      needsHighChair: false,
+      needsBabyBath: false,
+      notes: "",
+      guestName: "",
+      checkIn: "",
+      checkOut: "",
+      bookingGrossAmount: undefined,
+    });
     setDialogOpen(true);
   };
 
@@ -233,6 +543,10 @@ export default function Reservations() {
       bookingGrossAmount: res.bookingGrossAmount,
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
+      guestsCount: res.guestsCount,
+      needsCrib: res.needsCrib,
+      needsHighChair: res.needsHighChair,
+      needsBabyBath: res.needsBabyBath,
       notes: res.notes || "",
     });
     setDialogOpen(true);
@@ -319,6 +633,22 @@ export default function Reservations() {
           <p className="text-muted-foreground mt-1">Gestiona los ingresos y estancias</p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
+          <div className="inline-flex rounded-lg border bg-muted p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${viewMode === "list" ? "bg-background text-foreground shadow" : "text-muted-foreground"}`}
+            >
+              <List size={15} /> Lista
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("calendar")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${viewMode === "calendar" ? "bg-background text-foreground shadow" : "text-muted-foreground"}`}
+            >
+              <CalendarDays size={15} /> Calendario
+            </button>
+          </div>
           <Select value={year.toString()} onChange={(e) => setYear(parseInt(e.target.value))} className="w-32 font-bold">
             {[2023, 2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
           </Select>
@@ -346,6 +676,7 @@ export default function Reservations() {
           </CardContent>
         </Card>
       ) : (
+        viewMode === "list" ? (
         <div className="space-y-6">
           {/* Past reservations */}
           {pastRes.length > 0 && (
@@ -376,6 +707,9 @@ export default function Reservations() {
           )}
 
         </div>
+        ) : (
+          <ReservationCalendar year={year} reservations={reservations ?? []} onEdit={openEdit} />
+        )
       )}
 
       {/* New/Edit dialog */}
@@ -452,6 +786,21 @@ export default function Reservations() {
             <div className="space-y-2">
               <Label>Coste Limpieza (€)</Label>
               <Input type="number" step="0.01" {...register("cleaningCost")} />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Nº personas</Label>
+                <Input type="number" min={1} step={1} {...register("guestsCount")} />
+                {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
+              </div>
+              <div className="space-y-2">
+                <Label>Equipamiento bebé</Label>
+                <div className="grid grid-cols-1 gap-2 text-sm rounded-lg border border-border/60 p-2.5 bg-background">
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsCrib")} /> Cuna</label>
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsHighChair")} /> Trona</label>
+                  <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsBabyBath")} /> Bañera de bebé</label>
+                </div>
+              </div>
             </div>
             {watchedPlatform !== "own" && (
               <div className="pt-1 text-xs text-muted-foreground border-t border-border/40">
