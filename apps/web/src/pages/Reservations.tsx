@@ -331,6 +331,24 @@ function ReservationCalendar({
           }
         }
 
+        const labelSegmentKeyByReservationId = new Map<number, string>();
+        for (const reservation of monthReservations) {
+          const reservationSegments = weekSegments
+            .filter((segment) => segment.reservation.id === reservation.id)
+            .sort((a, b) => a.week - b.week || a.startCol - b.startCol);
+
+          const preferredSegment = reservationSegments.find((segment) => {
+            const segmentWidthCells = segment.endCol - segment.startCol + 1;
+            const widthAdjust = (segment.hasCheckinHalf ? 0.5 : 0) + (segment.hasCheckoutHalf ? 0.5 : 0);
+            return (segmentWidthCells - widthAdjust) >= 1;
+          });
+
+          const labelSegment = preferredSegment ?? reservationSegments[0];
+          if (labelSegment) {
+            labelSegmentKeyByReservationId.set(reservation.id, labelSegment.key);
+          }
+        }
+
         const maxLane = weekSegments.reduce((m, s) => Math.max(m, s.lane), 0);
         const laneHeight = 28;
         const barsTopOffset = 22;
@@ -375,15 +393,15 @@ function ReservationCalendar({
                 {weekSegments.map((seg) => {
                   const completed = seg.reservation.checkOut <= today;
                   const startsThisSegment = seg.startCol > 0;
-                  const startsInMonth = seg.reservation.checkIn >= monthStart && seg.reservation.checkIn <= monthEnd;
-                  const startsThisBar = startsInMonth && seg.week === Math.floor((leadingEmpty + Number(seg.reservation.checkIn.slice(8, 10)) - 1) / 7);
                   const segWidthCells = seg.endCol - seg.startCol + 1;
                   const leftCellOffset = seg.hasCheckinHalf ? 0.5 : 0;
                   const widthAdjust = (seg.hasCheckinHalf ? 0.5 : 0) + (seg.hasCheckoutHalf ? 0.5 : 0);
                   const leftPct = ((seg.startCol + leftCellOffset) / 7) * 100;
                   const widthPct = (Math.max(0.25, segWidthCells - widthAdjust) / 7) * 100;
                   const top = seg.week * dayCellHeight + barsTopOffset + seg.lane * laneHeight;
-                  const text = startsThisBar ? reservationBadgeText(seg.reservation) : "";
+                  const text = labelSegmentKeyByReservationId.get(seg.reservation.id) === seg.key
+                    ? reservationBadgeText(seg.reservation)
+                    : "";
                   const barColorClass = platformBarColorClass(seg.reservation.platform);
 
                   return (
@@ -425,9 +443,63 @@ function ReservationCalendar({
   );
 }
 
+type ReservationTask = {
+  kind: "cleaning" | "handover";
+  date: string;
+  reservation: Reservation;
+};
+
+function ReservationTasks({
+  tasks,
+}: {
+  tasks: ReservationTask[];
+}) {
+  return (
+    <div className="space-y-4">
+      {tasks.length === 0 ? (
+        <Card className="shadow-sm border-border/60">
+          <CardContent className="p-8 text-center text-muted-foreground">
+            No hay tareas futuras para el año seleccionado.
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="shadow-sm border-border/60">
+          <div className="px-5 py-3 border-b bg-muted/20 flex items-center justify-between">
+            <div className="font-semibold">Listado de tareas</div>
+            <div className="text-xs text-muted-foreground">{tasks.length} tarea{tasks.length !== 1 ? "s" : ""}</div>
+          </div>
+          <CardContent className="p-0">
+            <div className="divide-y divide-border/60">
+              {tasks.map((task, idx) => (
+                <div key={`${task.kind}-${task.reservation.id}-${idx}`} className="px-4 py-3 flex items-start justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wide ${task.kind === "cleaning" ? "bg-orange-100 text-orange-700 dark:bg-orange-950/30 dark:text-orange-300" : "bg-blue-100 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300"}`}>
+                        {task.kind === "cleaning" ? "Limpieza" : "Entrada llaves"}
+                      </span>
+                      <span className="text-xs text-muted-foreground">{platformLabel(task.reservation.platform)}</span>
+                    </div>
+                    <p className="font-medium text-foreground">{task.reservation.guestName}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Check-in: {formatDate(task.reservation.checkIn)} · Check-out: {formatDate(task.reservation.checkOut)} · {task.reservation.nights} noches
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="font-semibold text-foreground">{formatDate(task.date)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 export default function Reservations() {
   const [year, setYear] = useState(new Date().getFullYear());
-  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
+  const [viewMode, setViewMode] = useState<"list" | "calendar" | "tasks">("list");
   const { data: reservations, isLoading } = useReservations(year);
   const createMut = useCreateAppReservation(year);
   const updateMut = useUpdateAppReservation(year);
@@ -555,9 +627,19 @@ export default function Reservations() {
   const onSubmit = (data: FormData) => {
     setSaveError(null);
     const callbacks = {
-      onSuccess: () => {
+      onSuccess: (savedReservation: Reservation) => {
+        queryClient.setQueryData<Reservation[]>(getListReservationsQueryKey({ year }), (current) => {
+          if (!current) return [savedReservation];
+          const idx = current.findIndex((reservation) => reservation.id === savedReservation.id);
+          if (idx === -1) {
+            return [...current, savedReservation].sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id - b.id);
+          }
+          const next = [...current];
+          next[idx] = savedReservation;
+          return next.sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id - b.id);
+        });
         setDialogOpen(false);
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey({ year }) });
+        queryClient.invalidateQueries({ queryKey: ["reservations"] });
         queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year ?? new Date().getFullYear()) });
       },
       onError: () => setSaveError("Error al guardar. Comprueba los datos e inténtalo de nuevo."),
@@ -609,6 +691,27 @@ export default function Reservations() {
   const pastRes = (reservations ?? []).filter(r => r.checkOut <= today);
   const futureRes = (reservations ?? []).filter(r => r.checkOut > today);
 
+  const futureReservations = (reservations ?? []).filter(
+    (r) => r.checkOut >= today || r.checkIn >= today
+  );
+
+  const tasksList: ReservationTask[] = [];
+  for (const reservation of futureReservations) {
+    if (reservation.checkOut >= today) {
+      tasksList.push({ kind: "cleaning", date: reservation.checkOut, reservation });
+    }
+    if (reservation.checkIn >= today) {
+      tasksList.push({ kind: "handover", date: reservation.checkIn, reservation });
+    }
+  }
+
+  tasksList.sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    if (dateCmp !== 0) return dateCmp;
+    if (a.kind !== b.kind) return a.kind === "cleaning" ? -1 : 1;
+    return a.reservation.id - b.reservation.id;
+  });
+
   function sectionTotals(rows: typeof pastRes) {
     const financial = rows.filter(r => r.platform !== "own");
     const totalCleaning = rows.reduce((s, r) => s + r.cleaningCost, 0);
@@ -647,6 +750,13 @@ export default function Reservations() {
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${viewMode === "calendar" ? "bg-background text-foreground shadow" : "text-muted-foreground"}`}
             >
               <CalendarDays size={15} /> Calendario
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("tasks")}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition ${viewMode === "tasks" ? "bg-background text-foreground shadow" : "text-muted-foreground"}`}
+            >
+              <CalendarClock size={15} /> Tareas
             </button>
           </div>
           <Select value={year.toString()} onChange={(e) => setYear(parseInt(e.target.value))} className="w-32 font-bold">
@@ -707,8 +817,10 @@ export default function Reservations() {
           )}
 
         </div>
-        ) : (
+        ) : viewMode === "calendar" ? (
           <ReservationCalendar year={year} reservations={reservations ?? []} onEdit={openEdit} />
+        ) : (
+          <ReservationTasks tasks={tasksList} />
         )
       )}
 
@@ -740,6 +852,22 @@ export default function Reservations() {
             <div className="space-y-2">
               <Label>Check-Out</Label>
               <Input type="date" {...register("checkOut")} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Nº personas</Label>
+              <Input type="number" min={1} step={1} {...register("guestsCount")} />
+              {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
+            </div>
+            <div className="space-y-2">
+              <Label>Equipamiento bebé</Label>
+              <div className="grid grid-cols-1 gap-2 text-sm rounded-lg border border-border/60 p-2.5 bg-background">
+                <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsCrib")} /> Cuna</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsHighChair")} /> Trona</label>
+                <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsBabyBath")} /> Bañera de bebé</label>
+              </div>
             </div>
           </div>
 
@@ -786,21 +914,6 @@ export default function Reservations() {
             <div className="space-y-2">
               <Label>Coste Limpieza (€)</Label>
               <Input type="number" step="0.01" {...register("cleaningCost")} />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Nº personas</Label>
-                <Input type="number" min={1} step={1} {...register("guestsCount")} />
-                {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
-              </div>
-              <div className="space-y-2">
-                <Label>Equipamiento bebé</Label>
-                <div className="grid grid-cols-1 gap-2 text-sm rounded-lg border border-border/60 p-2.5 bg-background">
-                  <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsCrib")} /> Cuna</label>
-                  <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsHighChair")} /> Trona</label>
-                  <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsBabyBath")} /> Bañera de bebé</label>
-                </div>
-              </div>
             </div>
             {watchedPlatform !== "own" && (
               <div className="pt-1 text-xs text-muted-foreground border-t border-border/40">

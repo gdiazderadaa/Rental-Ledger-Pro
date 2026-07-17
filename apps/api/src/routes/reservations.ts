@@ -126,22 +126,30 @@ router.post("/reservations", async (req, res) => {
   const nights = calcNights(data.checkIn, data.checkOut);
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
+  const guestsCount = data.guestsCount ?? 1;
+  const needsCrib = data.needsCrib ?? false;
+  const needsHighChair = data.needsHighChair ?? false;
+  const needsBabyBath = data.needsBabyBath ?? false;
   const accountingDate = accountingDateForReservation(data.platform, data.checkIn, data.checkOut);
   const year = accountingDate.getUTCFullYear();
   const month = accountingDate.getUTCMonth() + 1;
 
   const [row] = await db.insert(reservationsTable).values({
-    ...data,
+    platform: data.platform,
+    guestName: data.guestName,
+    checkIn: data.checkIn,
+    checkOut: data.checkOut,
     nights,
     netAmount: netAmount.toString(),
     grossAmount: data.grossAmount.toString(),
     bookingGrossAmount: data.bookingGrossAmount !== undefined ? data.bookingGrossAmount.toString() : null,
     platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
-    guestsCount: data.guestsCount,
-    needsCrib: data.needsCrib,
-    needsHighChair: data.needsHighChair,
-    needsBabyBath: data.needsBabyBath,
+    guestsCount,
+    needsCrib,
+    needsHighChair,
+    needsBabyBath,
+    notes: data.notes,
     year,
     month,
   }).returning();
@@ -153,6 +161,12 @@ router.post("/reservations", async (req, res) => {
 
 router.put("/reservations/:id", async (req, res) => {
   const id = parseInt(req.params.id);
+  const [existing] = await db.select().from(reservationsTable).where(eq(reservationsTable.id, id));
+  if (!existing) {
+    res.status(404).json({ error: "Reservation not found" });
+    return;
+  }
+
   const parsed = insertReservationSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid data", details: parsed.error.issues });
@@ -163,22 +177,30 @@ router.put("/reservations/:id", async (req, res) => {
   const nights = calcNights(data.checkIn, data.checkOut);
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
+  const guestsCount = data.guestsCount ?? existing.guestsCount ?? 1;
+  const needsCrib = data.needsCrib ?? existing.needsCrib ?? false;
+  const needsHighChair = data.needsHighChair ?? existing.needsHighChair ?? false;
+  const needsBabyBath = data.needsBabyBath ?? existing.needsBabyBath ?? false;
   const accountingDate = accountingDateForReservation(data.platform, data.checkIn, data.checkOut);
   const year = accountingDate.getUTCFullYear();
   const month = accountingDate.getUTCMonth() + 1;
 
   const [row] = await db.update(reservationsTable).set({
-    ...data,
+    platform: data.platform,
+    guestName: data.guestName,
+    checkIn: data.checkIn,
+    checkOut: data.checkOut,
     nights,
     netAmount: netAmount.toString(),
     grossAmount: data.grossAmount.toString(),
     bookingGrossAmount: data.bookingGrossAmount !== undefined ? data.bookingGrossAmount.toString() : null,
     platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
-    guestsCount: data.guestsCount,
-    needsCrib: data.needsCrib,
-    needsHighChair: data.needsHighChair,
-    needsBabyBath: data.needsBabyBath,
+    guestsCount,
+    needsCrib,
+    needsHighChair,
+    needsBabyBath,
+    notes: data.notes,
     year,
     month,
   }).where(eq(reservationsTable.id, id)).returning();

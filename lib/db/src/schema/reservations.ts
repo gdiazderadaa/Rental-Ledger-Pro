@@ -32,10 +32,10 @@ export const insertReservationSchema = z.object({
   bookingGrossAmount: z.coerce.number().min(0).optional(),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
-  guestsCount: z.coerce.number().int().min(1).default(1),
-  needsCrib: z.boolean().optional().default(false),
-  needsHighChair: z.boolean().optional().default(false),
-  needsBabyBath: z.boolean().optional().default(false),
+  guestsCount: z.coerce.number().int().min(1).optional(),
+  needsCrib: z.boolean().optional(),
+  needsHighChair: z.boolean().optional(),
+  needsBabyBath: z.boolean().optional(),
   notes: z.string().nullable().optional(),
 });
 
