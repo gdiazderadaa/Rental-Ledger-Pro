@@ -7,7 +7,7 @@ import { useReservations, useCreateAppReservation, useUpdateAppReservation, useD
 import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays } from "lucide-react";
+import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays, ChevronDown, ChevronRight } from "lucide-react";
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
@@ -514,9 +514,76 @@ function ReservationTasks({
   );
 }
 
+const PLATFORM_ORDER: Reservation["platform"][] = ["booking", "airbnb", "private", "own"];
+
+function ReservationListWidgets({
+  reservations,
+  year,
+}: {
+  reservations: Reservation[];
+  year: number;
+}) {
+  const byPlatform = PLATFORM_ORDER
+    .map((platform) => {
+      const rows = reservations.filter((r) => r.platform === platform);
+      return {
+        platform,
+        reservations: rows.length,
+        nights: rows.reduce((sum, r) => sum + r.nights, 0),
+      };
+    })
+    .filter((row) => row.reservations > 0);
+
+  const totalReservations = reservations.length;
+  const totalNights = reservations.reduce((sum, r) => sum + r.nights, 0);
+
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <Card className="shadow-sm border-border/60">
+        <CardContent className="p-5 space-y-4">
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Reservas {year}</p>
+            <p className="text-3xl font-extrabold text-foreground">{totalReservations}</p>
+          </div>
+          <div className="space-y-2">
+            {byPlatform.map((row) => (
+              <div key={`reservations-${row.platform}`} className="flex items-center justify-between text-sm">
+                <Badge variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                  {platformLabel(row.platform)}
+                </Badge>
+                <span className="font-semibold text-foreground">{row.reservations}</span>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-sm border-border/60">
+        <CardContent className="p-5 space-y-4">
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Noches reservadas {year}</p>
+            <p className="text-3xl font-extrabold text-foreground">{totalNights}</p>
+          </div>
+          <div className="space-y-2">
+            {byPlatform.map((row) => (
+              <div key={`nights-${row.platform}`} className="flex items-center justify-between text-sm">
+                <Badge variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                  {platformLabel(row.platform)}
+                </Badge>
+                <span className="font-semibold text-foreground">{row.nights} noches</span>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 export default function Reservations() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [viewMode, setViewMode] = useState<"list" | "calendar" | "tasks">("list");
+  const [completedCollapsed, setCompletedCollapsed] = useState(true);
   const { data: reservations, isLoading } = useReservations(year);
   const createMut = useCreateAppReservation(year);
   const updateMut = useUpdateAppReservation(year);
@@ -805,6 +872,8 @@ export default function Reservations() {
       ) : (
         viewMode === "list" ? (
         <div className="space-y-6">
+          <ReservationListWidgets reservations={reservations ?? []} year={year} />
+
           {/* Past reservations */}
           {pastRes.length > 0 && (
             <Card className="shadow-sm border-border/60">
@@ -812,10 +881,21 @@ export default function Reservations() {
                 <History size={16} className="text-muted-foreground" />
                 <span className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">Estancias completadas</span>
                 <span className="ml-auto text-xs text-muted-foreground">{pastRes.length} reserva{pastRes.length !== 1 ? "s" : ""}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2"
+                  onClick={() => setCompletedCollapsed((prev) => !prev)}
+                >
+                  {completedCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                </Button>
               </div>
-              <CardContent className="p-0">
-                <ReservationsTable rows={pastRes} onEdit={openEdit} onDelete={handleDelete} totals={pastTotals} />
-              </CardContent>
+              {!completedCollapsed && (
+                <CardContent className="p-0">
+                  <ReservationsTable rows={pastRes} onEdit={openEdit} onDelete={handleDelete} totals={pastTotals} />
+                </CardContent>
+              )}
             </Card>
           )}
 
