@@ -473,16 +473,33 @@ function ReservationTasks({
               {tasks.map((task, idx) => (
                 <div key={`${task.kind}-${task.reservation.id}-${idx}`} className="px-4 py-3 flex items-start justify-between gap-4">
                   <div>
+                    {(() => {
+                      const babyItems: string[] = [];
+                      if (task.reservation.needsCrib) babyItems.push("Cuna");
+                      if (task.reservation.needsHighChair) babyItems.push("Trona");
+                      if (task.reservation.needsBabyBath) babyItems.push("Bañera bebé");
+                      const peopleText = task.reservation.guestsCount > 0 ? ` (${task.reservation.guestsCount})` : "";
+                      const babyText = babyItems.length > 0 ? ` · ${babyItems.join("/")}` : "";
+
+                      return (
+                        <>
                     <div className="flex items-center gap-2 mb-1">
                       <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wide ${task.kind === "cleaning" ? "bg-orange-100 text-orange-700 dark:bg-orange-950/30 dark:text-orange-300" : "bg-blue-100 text-blue-700 dark:bg-blue-950/30 dark:text-blue-300"}`}>
                         {task.kind === "cleaning" ? "Limpieza" : "Entrada llaves"}
                       </span>
                       <span className="text-xs text-muted-foreground">{platformLabel(task.reservation.platform)}</span>
                     </div>
-                    <p className="font-medium text-foreground">{task.reservation.guestName}</p>
+                    <p className="font-medium text-foreground">
+                      {task.reservation.guestName}
+                      {peopleText}
+                      {babyText}
+                    </p>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Check-in: {formatDate(task.reservation.checkIn)} · Check-out: {formatDate(task.reservation.checkOut)} · {task.reservation.nights} noches
                     </p>
+                        </>
+                      );
+                    })()}
                   </div>
                   <div className="text-right shrink-0">
                     <p className="font-semibold text-foreground">{formatDate(task.date)}</p>
