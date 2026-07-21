@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import type { ComponentPropsWithoutRef } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import { useReservations, useCreateAppReservation, useUpdateAppReservation, useD
 import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays, ChevronDown, ChevronRight } from "lucide-react";
+import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays, ChevronDown, ChevronRight, Bath } from "lucide-react";
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 
@@ -66,6 +67,35 @@ function displayedGrossAmount(r: Reservation) {
 function profitPercentage(profitAmount: number, grossAmount: number) {
   if (grossAmount <= 0) return 0;
   return (profitAmount / grossAmount) * 100;
+}
+
+type SvgIconProps = ComponentPropsWithoutRef<"svg">;
+
+function CribIcon(props: SvgIconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M5 6v11" />
+      <path d="M19 6v11" />
+      <path d="M5 9h14" />
+      <path d="M5 12h14" />
+      <path d="M5 15h14" />
+      <path d="M4 17h16" />
+      <path d="M7 17v2" />
+      <path d="M17 17v2" />
+    </svg>
+  );
+}
+
+function HighChairIcon(props: SvgIconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M8 5h8v6H8z" />
+      <path d="M6 11h12" />
+      <path d="M10 11l-2 8" />
+      <path d="M14 11l2 8" />
+      <path d="M9 15h6" />
+    </svg>
+  );
 }
 
 function ReservationsTable({
@@ -216,11 +246,25 @@ function ReservationCalendar({
     if (r.needsCrib) extras.push("Cuna");
     if (r.needsHighChair) extras.push("Trona");
     if (r.needsBabyBath) extras.push("Bañera bebé");
+    let guestsPrefix = "";
+    if (typeof r.guestsCount === "number" && Number.isFinite(r.guestsCount) && r.guestsCount > 0) {
+      guestsPrefix = `(${r.guestsCount})`;
+    }
+    const extrasPrefix = extras.join(" + ");
+    const prefixParts = [guestsPrefix, extrasPrefix].filter(Boolean);
+    const prefix = prefixParts.length > 0 ? `${prefixParts.join(" · ")} · ` : "";
+    return `${prefix}${r.guestName}`;
+  };
+
+  const reservationBadgeMeta = (r: Reservation) => {
+    const extras: Array<{ key: "crib" | "chair" | "bath"; label: string }> = [];
+    if (r.needsCrib) extras.push({ key: "crib", label: "Cuna" });
+    if (r.needsHighChair) extras.push({ key: "chair", label: "Trona" });
+    if (r.needsBabyBath) extras.push({ key: "bath", label: "Bañera bebé" });
     const guestsText = typeof r.guestsCount === "number" && Number.isFinite(r.guestsCount) && r.guestsCount > 0
-      ? ` (${r.guestsCount})`
+      ? `(${r.guestsCount})`
       : "";
-    const extrasText = extras.length > 0 ? ` · ${extras.join("/")}` : "";
-    return `${r.guestName}${guestsText}${extrasText}`;
+    return { extras, guestsText };
   };
 
   useEffect(() => {
@@ -349,7 +393,20 @@ function ReservationCalendar({
           }
         }
 
-        const maxLane = weekSegments.reduce((m, s) => Math.max(m, s.lane), 0);
+        // Conteo mensual de días con salida y entrada el mismo día (turnover).
+        const turnoverDateToOverlapPairs = new Map<string, number>();
+        let monthlyTurnoverPairs = 0;
+        for (let day = 1; day <= monthDays; day++) {
+          const dateISO = dayISO(year, monthIndex, day);
+          const checkIns = monthReservations.filter((r) => r.checkIn === dateISO).length;
+          const checkOuts = monthReservations.filter((r) => r.checkOut === dateISO).length;
+
+          if (checkIns > 0 && checkOuts > 0) {
+            const overlapPairs = Math.min(checkIns, checkOuts);
+            monthlyTurnoverPairs += overlapPairs;
+            turnoverDateToOverlapPairs.set(dateISO, overlapPairs);
+          }
+        }
         const laneHeight = 28;
         const barsTopOffset = 22;
         const monthGridHeight = weekCount * dayCellHeight;
@@ -375,13 +432,26 @@ function ReservationCalendar({
                 {cells.map((cell, idx) => {
                   if (!cell) return <div key={`empty-${idx}`} className="rounded-md bg-muted/20" />;
                   const isToday = cell.dateISO === today;
+                  const turnoverOverlaps = turnoverDateToOverlapPairs.get(cell.dateISO) ?? 0;
+                  const hasTurnoverOverlap = turnoverOverlaps > 0;
+
+                  let cellClassName = "border-border/60 bg-background";
+                  if (hasTurnoverOverlap) {
+                    cellClassName = "border-amber-300 bg-amber-50";
+                  }
+                  if (isToday) {
+                    cellClassName = hasTurnoverOverlap
+                      ? "border-amber-500 bg-amber-100"
+                      : "border-primary bg-primary/5";
+                  }
 
                   return (
                     <div
                       key={cell.dateISO}
-                      className={`rounded-md border p-1.5 ${isToday ? "border-primary bg-primary/5" : "border-border/60 bg-background"}`}
+                      className={`rounded-md border p-1.5 ${cellClassName}`}
+                      title={hasTurnoverOverlap ? `${turnoverOverlaps} salida${turnoverOverlaps !== 1 ? "s" : ""} y entrada${turnoverOverlaps !== 1 ? "s" : ""} el mismo día` : undefined}
                     >
-                      <div className={`text-xs font-medium mb-1 ${isToday ? "text-primary" : "text-muted-foreground"}`}>
+                      <div className={`text-xs font-medium mb-1 ${hasTurnoverOverlap ? "text-amber-700" : isToday ? "text-primary" : "text-muted-foreground"}`}>
                         {cell.day}
                       </div>
                     </div>
@@ -399,9 +469,8 @@ function ReservationCalendar({
                   const leftPct = ((seg.startCol + leftCellOffset) / 7) * 100;
                   const widthPct = (Math.max(0.25, segWidthCells - widthAdjust) / 7) * 100;
                   const top = seg.week * dayCellHeight + barsTopOffset + seg.lane * laneHeight;
-                  const text = labelSegmentKeyByReservationId.get(seg.reservation.id) === seg.key
-                    ? reservationBadgeText(seg.reservation)
-                    : "";
+                  const showLabel = labelSegmentKeyByReservationId.get(seg.reservation.id) === seg.key;
+                  const badgeMeta = reservationBadgeMeta(seg.reservation);
                   const barColorClass = platformBarColorClass(seg.reservation.platform);
 
                   return (
@@ -409,7 +478,7 @@ function ReservationCalendar({
                       key={seg.key}
                       type="button"
                       onClick={() => onEdit(seg.reservation)}
-                      className={`absolute h-[25px] text-[10px] leading-[25px] text-left px-1.5 whitespace-nowrap overflow-hidden pointer-events-auto text-white ${barColorClass} ${startsThisSegment ? "rounded-l" : ""} ${seg.hasCheckoutHalf ? "rounded-r" : ""}`}
+                      className={`absolute h-[27px] sm:h-[25px] text-[10px] text-left px-1 sm:px-1.5 whitespace-nowrap overflow-hidden text-ellipsis pointer-events-auto text-white flex items-center ${barColorClass} ${startsThisSegment ? "rounded-l" : ""} ${seg.hasCheckoutHalf ? "rounded-r" : ""}`}
                       style={{
                         left: `${leftPct}%`,
                         width: `${widthPct}%`,
@@ -418,7 +487,22 @@ function ReservationCalendar({
                       }}
                       title={`${reservationBadgeText(seg.reservation)}: ${formatDate(seg.reservation.checkIn)} - ${formatDate(seg.reservation.checkOut)}`}
                     >
-                      {text}
+                      {showLabel && (
+                        <span className="inline-flex min-w-0 items-center gap-1">
+                          {badgeMeta.guestsText && <span className="shrink-0">{badgeMeta.guestsText}</span>}
+                          {badgeMeta.guestsText && badgeMeta.extras.length > 0 && <span className="shrink-0">·</span>}
+                          {badgeMeta.extras.map((extra, idx) => (
+                            <span key={`${seg.key}-${extra.key}`} className="inline-flex shrink-0 items-center gap-0.5">
+                              {extra.key === "crib" && <CribIcon className="h-3 w-3" aria-label={extra.label} />}
+                              {extra.key === "chair" && <HighChairIcon className="h-3 w-3" aria-label={extra.label} />}
+                              {extra.key === "bath" && <Bath className="h-3 w-3" aria-label={extra.label} />}
+                              {idx < badgeMeta.extras.length - 1 && <span className="shrink-0">+</span>}
+                            </span>
+                          ))}
+                          {(badgeMeta.guestsText || badgeMeta.extras.length > 0) && <span className="shrink-0">·</span>}
+                          <span className="truncate">{seg.reservation.guestName}</span>
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -431,7 +515,13 @@ function ReservationCalendar({
 
               {monthReservations.length > 0 && (
                 <div className="mt-3 text-[11px] text-muted-foreground">
-                  {monthReservations.length} estancia{monthReservations.length !== 1 ? "s" : ""} en {monthName.toLowerCase()} · hasta {maxLane + 1} solape{maxLane + 1 !== 1 ? "s" : ""} por semana.
+                  {monthReservations.length} estancia{monthReservations.length !== 1 ? "s" : ""} en {monthName.toLowerCase()}.
+                </div>
+              )}
+
+              {monthlyTurnoverPairs > 0 && (
+                <div className="mt-1 text-[11px] text-amber-700 font-medium">
+                  Atencion: {monthlyTurnoverPairs} salida{monthlyTurnoverPairs !== 1 ? "s" : ""} y entrada{monthlyTurnoverPairs !== 1 ? "s" : ""} el mismo dia en este mes.
                 </div>
               )}
             </CardContent>
@@ -479,7 +569,7 @@ function ReservationTasks({
                       if (task.reservation.needsHighChair) babyItems.push("Trona");
                       if (task.reservation.needsBabyBath) babyItems.push("Bañera bebé");
                       const peopleText = task.reservation.guestsCount > 0 ? ` (${task.reservation.guestsCount})` : "";
-                      const babyText = babyItems.length > 0 ? ` · ${babyItems.join("/")}` : "";
+                      const babyText = babyItems.length > 0 ? ` + ${babyItems.join(" + ")}` : "";
 
                       return (
                         <>
