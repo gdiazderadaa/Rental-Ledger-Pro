@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Receipt, Plus, Edit2, Trash2 } from "lucide-react";
 
@@ -185,6 +185,8 @@ export default function Gastos() {
     oneOffForm.reset({ date: new Date().toISOString().split("T")[0], amount: 0, concept: "", notes: "" });
   };
 
+  const oneOffYearTotal = oneOffExpenses.reduce((acc, expense) => acc + expense.amount, 0);
+
   return (
     <Layout>
       <div className="mb-8">
@@ -255,10 +257,15 @@ export default function Gastos() {
           <CardHeader className="bg-muted/30 border-b pb-4">
             <div className="flex items-center justify-between gap-3">
               <CardTitle>Gastos puntuales</CardTitle>
-              <Select value={year.toString()} onChange={(e) => setYear(parseInt(e.target.value))} className="w-28">
-                {[2023, 2024, 2025, 2026, 2027].map((y) => (
-                  <option key={y} value={y}>{y}</option>
-                ))}
+              <Select value={year.toString()} onValueChange={(value) => setYear(parseInt(value, 10))}>
+                <SelectTrigger className="w-28">
+                  <SelectValue placeholder="Año" />
+                </SelectTrigger>
+                <SelectContent>
+                  {[2023, 2024, 2025, 2026, 2027].map((y) => (
+                    <SelectItem key={y} value={y.toString()}>{y}</SelectItem>
+                  ))}
+                </SelectContent>
               </Select>
             </div>
           </CardHeader>
@@ -313,6 +320,10 @@ export default function Gastos() {
                     </div>
                   </div>
                 ))}
+                <div className="flex items-center justify-between p-3 border rounded-lg bg-amber-50/50">
+                  <p className="text-sm font-semibold">Total {year}</p>
+                  <span className="text-sm font-bold text-amber-800">-{formatCurrency(oneOffYearTotal)}</span>
+                </div>
               </div>
             )}
           </CardContent>
