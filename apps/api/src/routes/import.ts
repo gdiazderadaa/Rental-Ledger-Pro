@@ -146,6 +146,53 @@ function parseDateValue(value: unknown, order: "dmy" | "mdy" = "dmy"): string | 
   return date.toISOString().slice(0, 10);
 }
 
+function parseReservationDatesWithNights(
+  checkInValue: unknown,
+  checkOutValue: unknown,
+  nightsValue: number | null,
+  platform: Platform
+): { checkIn: string; checkOut: string; nights: number; warning: string | null } | null {
+  const defaultOrder = "dmy" as const;
+  const alternateOrder = platform === "airbnb" ? ("mdy" as const) : ("mdy" as const);
+  const checkInDefault = parseDateValue(checkInValue, defaultOrder);
+  const checkOutDefault = parseDateValue(checkOutValue, defaultOrder);
+
+  if (!checkInDefault || !checkOutDefault) return null;
+
+  const importedNights = nightsValue != null && nightsValue > 0 ? Math.round(nightsValue) : null;
+  const defaultNights = nightsBetween(checkInDefault, checkOutDefault);
+
+  if (importedNights == null || defaultNights === importedNights) {
+    return {
+      checkIn: checkInDefault,
+      checkOut: checkOutDefault,
+      nights: importedNights ?? defaultNights,
+      warning: null,
+    };
+  }
+
+  const checkInAlternate = parseDateValue(checkInValue, alternateOrder);
+  const checkOutAlternate = parseDateValue(checkOutValue, alternateOrder);
+  if (checkInAlternate && checkOutAlternate) {
+    const alternateNights = nightsBetween(checkInAlternate, checkOutAlternate);
+    if (alternateNights === importedNights) {
+      return {
+        checkIn: checkInAlternate,
+        checkOut: checkOutAlternate,
+        nights: importedNights,
+        warning: `fechas corregidas usando el orden ${alternateOrder === "mdy" ? "mm/dd/yyyy" : "dd/mm/yyyy"}`,
+      };
+    }
+  }
+
+  return {
+    checkIn: checkInDefault,
+    checkOut: checkOutDefault,
+    nights: importedNights,
+    warning: `las fechas no coinciden con ${importedNights} noches (calculadas: ${defaultNights})`,
+  };
+}
+
 function parseAmountValue(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string") return null;
@@ -335,17 +382,22 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         continue;
       }
 
-      const dateOrder = platform === "airbnb" ? "mdy" : "dmy";
-      const checkIn = parseDateValue(row[colIdx.checkIn], dateOrder);
-      const checkOut = parseDateValue(row[colIdx.checkOut], dateOrder);
-      if (!checkIn || !checkOut) {
+      const parsedNights = colIdx.nights >= 0 ? parseAmountValue(row[colIdx.nights]) : null;
+      const reservationDates = parseReservationDatesWithNights(
+        row[colIdx.checkIn],
+        row[colIdx.checkOut],
+        parsedNights,
+        platform
+      );
+      if (!reservationDates) {
         payload.errors.push(`Fila ${i + 1} (${sheetName}): fechas inválidas`);
         payload.reservationsSkipped++;
         continue;
       }
 
-      const parsedNights = colIdx.nights >= 0 ? parseAmountValue(row[colIdx.nights]) : null;
-      const nights = parsedNights && parsedNights > 0 ? Math.round(parsedNights) : nightsBetween(checkIn, checkOut);
+      const checkIn = reservationDates.checkIn;
+      const checkOut = reservationDates.checkOut;
+      const nights = reservationDates.nights;
       const nightsValidationError = validateReservationDates(checkIn, checkOut, nights);
       if (nightsValidationError) {
         payload.errors.push(`Fila ${i + 1} (${sheetName}): ${nightsValidationError}`);
