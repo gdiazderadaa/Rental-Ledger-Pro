@@ -15,6 +15,8 @@ export interface Reservation {
   netAmount: number;
   cleaningCost: number;
   guestsCount: number;
+  childrenCount: number;
+  babiesCount: number;
   needsCrib: boolean;
   needsHighChair: boolean;
   needsBabyBath: boolean;
@@ -34,6 +36,8 @@ export interface CreateReservationInput {
   platformFee: number;
   cleaningCost: number;
   guestsCount: number;
+  childrenCount?: number;
+  babiesCount?: number;
   needsCrib?: boolean;
   needsHighChair?: boolean;
   needsBabyBath?: boolean;

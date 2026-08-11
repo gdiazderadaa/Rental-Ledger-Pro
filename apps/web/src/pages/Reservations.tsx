@@ -31,6 +31,8 @@ const formSchema = z.object({
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
   guestsCount: z.coerce.number().int().min(1, "Mínimo 1 persona"),
+  childrenCount: z.coerce.number().int().min(0),
+  babiesCount: z.coerce.number().int().min(0),
   needsCrib: z.boolean().optional().default(false),
   needsHighChair: z.boolean().optional().default(false),
   needsBabyBath: z.boolean().optional().default(false),
@@ -193,7 +195,12 @@ function ReservationsTable({
                     {platformLabel(r.platform)}
                   </Badge>
                 </TableCell>
-                <TableCell className="font-medium">{r.guestName}</TableCell>
+                <TableCell>
+                  <div className="font-medium">{r.guestName}</div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    {`${r.guestsCount ?? 1}/${r.childrenCount ?? 0}/${r.babiesCount ?? 0}`}
+                  </div>
+                </TableCell>
                 <TableCell>
                   <div className="text-sm">{formatDate(r.checkIn)}</div>
                   <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
@@ -754,6 +761,8 @@ export default function Reservations() {
       platformFee: 0,
       cleaningCost: 0,
       guestsCount: 1,
+      childrenCount: 0,
+      babiesCount: 0,
       needsCrib: false,
       needsHighChair: false,
       needsBabyBath: false,
@@ -823,6 +832,8 @@ export default function Reservations() {
       platformFee: 0,
       cleaningCost: 0,
       guestsCount: 1,
+      childrenCount: 0,
+      babiesCount: 0,
       needsCrib: false,
       needsHighChair: false,
       needsBabyBath: false,
@@ -848,6 +859,8 @@ export default function Reservations() {
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
       guestsCount: res.guestsCount,
+      childrenCount: res.childrenCount,
+      babiesCount: res.babiesCount,
       needsCrib: res.needsCrib,
       needsHighChair: res.needsHighChair,
       needsBabyBath: res.needsBabyBath,
@@ -1138,11 +1151,21 @@ export default function Reservations() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>Nº personas</Label>
+              <Label>Adultos</Label>
               <Input type="number" min={1} step={1} {...register("guestsCount")} />
               {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
+            </div>
+            <div className="space-y-2">
+              <Label>Niños</Label>
+              <Input type="number" min={0} step={1} {...register("childrenCount")} />
+              {errors.childrenCount && <span className="text-xs text-destructive">{errors.childrenCount.message}</span>}
+            </div>
+            <div className="space-y-2">
+              <Label>Bebés</Label>
+              <Input type="number" min={0} step={1} {...register("babiesCount")} />
+              {errors.babiesCount && <span className="text-xs text-destructive">{errors.babiesCount.message}</span>}
             </div>
             <div className="space-y-2">
               <Label>Equipamiento bebé</Label>

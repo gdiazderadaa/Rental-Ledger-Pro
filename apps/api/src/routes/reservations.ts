@@ -22,6 +22,8 @@ function mapReservation(r: typeof reservationsTable.$inferSelect) {
     netAmount: parseFloat(r.netAmount),
     cleaningCost: parseFloat(r.cleaningCost),
     guestsCount: r.guestsCount,
+    childrenCount: r.childrenCount,
+    babiesCount: r.babiesCount,
     needsCrib: r.needsCrib,
     needsHighChair: r.needsHighChair,
     needsBabyBath: r.needsBabyBath,
@@ -127,6 +129,8 @@ router.post("/reservations", async (req, res) => {
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
   const guestsCount = data.guestsCount ?? 1;
+  const childrenCount = data.childrenCount ?? 0;
+  const babiesCount = data.babiesCount ?? 0;
   const needsCrib = data.needsCrib ?? false;
   const needsHighChair = data.needsHighChair ?? false;
   const needsBabyBath = data.needsBabyBath ?? false;
@@ -146,6 +150,8 @@ router.post("/reservations", async (req, res) => {
     platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
     guestsCount,
+    childrenCount,
+    babiesCount,
     needsCrib,
     needsHighChair,
     needsBabyBath,
@@ -178,6 +184,8 @@ router.put("/reservations/:id", async (req, res) => {
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
   const netAmount = data.grossAmount - platformFee;
   const guestsCount = data.guestsCount ?? existing.guestsCount ?? 1;
+  const childrenCount = data.childrenCount ?? existing.childrenCount ?? 0;
+  const babiesCount = data.babiesCount ?? existing.babiesCount ?? 0;
   const needsCrib = data.needsCrib ?? existing.needsCrib ?? false;
   const needsHighChair = data.needsHighChair ?? existing.needsHighChair ?? false;
   const needsBabyBath = data.needsBabyBath ?? existing.needsBabyBath ?? false;
@@ -197,6 +205,8 @@ router.put("/reservations/:id", async (req, res) => {
     platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
     guestsCount,
+    childrenCount,
+    babiesCount,
     needsCrib,
     needsHighChair,
     needsBabyBath,

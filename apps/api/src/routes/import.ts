@@ -24,6 +24,9 @@ interface ParsedReservation {
   checkIn: string;
   checkOut: string;
   nights: number;
+  guestsCount: number;
+  childrenCount: number;
+  babiesCount: number;
   grossAmount: number;
   platformFee: number;
   netAmount: number;
@@ -172,6 +175,12 @@ function parseAmountValue(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function parseWholeCount(value: unknown, fallback: number): number {
+  const parsed = parseAmountValue(value);
+  if (parsed == null || !Number.isFinite(parsed)) return fallback;
+  return Math.max(0, Math.round(parsed));
+}
+
 function nightsBetween(checkInISO: string, checkOutISO: string): number {
   const checkIn = new Date(`${checkInISO}T00:00:00Z`);
   const checkOut = new Date(`${checkOutISO}T00:00:00Z`);
@@ -287,6 +296,9 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
       checkIn: findHeaderIndex(headerRow, ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio"]),
       checkOut: findHeaderIndex(headerRow, ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion"]),
       nights: findHeaderIndex(headerRow, ["noches", "nights"]),
+      adults: findHeaderIndex(headerRow, ["adultos", "adults"]),
+      children: findHeaderIndex(headerRow, ["ninos", "niños", "children", "child"]),
+      babies: findHeaderIndex(headerRow, ["bebes", "bebés", "babies", "infants", "infant"]),
       price: findHeaderIndex(headerRow, ["precio", "importe total", "total", "gross", "amount", "ingresos", "importe"]),
       net: findHeaderIndex(headerRow, ["neto", "payout", "earnings", "cobro", "ganancia", "ingresos"]),
       cleaning: findHeaderIndex(headerRow, ["limpieza", "cleaning"]),
@@ -324,6 +336,9 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
 
       const parsedNights = colIdx.nights >= 0 ? parseAmountValue(row[colIdx.nights]) : null;
       const nights = parsedNights && parsedNights > 0 ? Math.round(parsedNights) : nightsBetween(checkIn, checkOut);
+      const guestsCount = colIdx.adults >= 0 ? parseWholeCount(row[colIdx.adults], 1) : 1;
+      const childrenCount = colIdx.children >= 0 ? parseWholeCount(row[colIdx.children], 0) : 0;
+      const babiesCount = colIdx.babies >= 0 ? parseWholeCount(row[colIdx.babies], 0) : 0;
       const parsedGross = colIdx.price >= 0 ? parseAmountValue(row[colIdx.price]) : null;
       const grossAmount = parsedGross ?? 0;
       if (grossAmount <= 0) {
@@ -349,6 +364,9 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         checkIn,
         checkOut,
         nights,
+        guestsCount,
+        childrenCount,
+        babiesCount,
         grossAmount,
         platformFee,
         netAmount,
@@ -453,7 +471,9 @@ async function confirmPayloadImport(payload: ParsedImportPayload) {
         platformFee: reservation.platformFee.toString(),
         netAmount: reservation.netAmount.toString(),
         cleaningCost: reservation.cleaningCost.toString(),
-        guestsCount: 1,
+        guestsCount: reservation.guestsCount,
+        childrenCount: reservation.childrenCount,
+        babiesCount: reservation.babiesCount,
         needsCrib: false,
         needsHighChair: false,
         needsBabyBath: false,
