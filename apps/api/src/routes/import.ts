@@ -14,6 +14,7 @@ const CLEANING_COST_LONG = 75;
 const LONG_STAY_THRESHOLD = 15;
 const DEFAULT_CLEANER_NAME = "Nevi";
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
+const IMPORT_VAT_RATE = 0.24;
 
 type Platform = "booking" | "airbnb" | "private" | "own";
 
@@ -488,19 +489,13 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
           const nights = parsedNights && parsedNights > 0 ? Math.round(parsedNights) : nightsBetween(checkIn, checkOut);
           const parsedGross = colIdx.price >= 0 ? parseAmountValue(row[colIdx.price]) : null;
           const parsedNet = colIdx.net >= 0 ? parseAmountValue(row[colIdx.net]) : null;
-          const parsedFee = colIdx.fee >= 0 ? parseAmountValue(row[colIdx.fee]) : null;
           const grossAmount = parsedGross ?? parsedNet ?? 0;
           const effectivePlatform: Platform = (platform === "private" && grossAmount === 0) ? "own" : platform;
 
-          let platformFee = parsedFee ?? 0;
-          if (parsedGross != null && parsedNet != null) {
-            platformFee = Math.max(0, parsedGross - parsedNet);
-          }
-          if (effectivePlatform === "private") {
-            platformFee = 0;
-          }
-
-          const netAmount = parsedNet ?? (grossAmount - platformFee);
+          const platformFee = (effectivePlatform === "booking" || effectivePlatform === "airbnb")
+            ? Number((grossAmount * IMPORT_VAT_RATE).toFixed(2))
+            : 0;
+          const netAmount = Number((grossAmount - platformFee).toFixed(2));
           const rawCleaning = colIdx.cleaning >= 0 ? parseAmountValue(row[colIdx.cleaning]) : null;
           const cleaningCost = rawCleaning && rawCleaning > 0 ? rawCleaning : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
           const accountingDate = accountingDateForReservation(effectivePlatform, checkIn, checkOut);
