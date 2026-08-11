@@ -48,6 +48,32 @@ interface ImportResult {
   errors: string[];
 }
 
+interface ImportPreviewReservation {
+  platform: Reservation["platform"];
+  guestName: string;
+  checkIn: string;
+  checkOut: string;
+  nights: number;
+  grossAmount: number;
+  platformFee: number;
+  netAmount: number;
+  cleaningCost: number;
+  year: number;
+  month: number;
+  source: string;
+}
+
+interface ImportPreviewResult {
+  token: string;
+  message: string;
+  reservationsToImport: number;
+  withdrawalsToImport: number;
+  reservationsSkipped: number;
+  withdrawalsSkipped: number;
+  errors: string[];
+  reservations: ImportPreviewReservation[];
+}
+
 function profit(r: Reservation) {
   return r.netAmount - r.cleaningCost;
 }
@@ -678,6 +704,9 @@ export default function Reservations() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [confirmingImport, setConfirmingImport] = useState(false);
+  const [importPreview, setImportPreview] = useState<ImportPreviewResult | null>(null);
+  const [importPreviewOpen, setImportPreviewOpen] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importResultOpen, setImportResultOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -841,17 +870,43 @@ export default function Reservations() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch(`${API_BASE}/api/import/excel`, { method: "POST", body: formData });
-      const result = await res.json();
-      setImportResult(result);
-      setImportResultOpen(true);
-      queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
-      queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
+      const res = await fetch(`${API_BASE}/api/import/preview`, { method: "POST", body: formData });
+      const preview = await res.json();
+      if (!res.ok) throw new Error(preview?.error || "No se pudo previsualizar la importación");
+
+      setImportPreview(preview);
+      setImportPreviewOpen(true);
     } catch (err) {
       setImportResult({ message: "Error al importar el archivo.", reservationsImported: 0, reservationsSkipped: 0, withdrawalsImported: 0, withdrawalsSkipped: 0, errors: [String(err)] });
       setImportResultOpen(true);
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!importPreview) return;
+    setConfirmingImport(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/import/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: importPreview.token }),
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result?.error || "No se pudo confirmar la importación");
+
+      setImportPreviewOpen(false);
+      setImportPreview(null);
+      setImportResult(result);
+      setImportResultOpen(true);
+      queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
+    } catch (err) {
+      setImportResult({ message: "Error al confirmar la importación.", reservationsImported: 0, reservationsSkipped: 0, withdrawalsImported: 0, withdrawalsSkipped: 0, errors: [String(err)] });
+      setImportResultOpen(true);
+    } finally {
+      setConfirmingImport(false);
     }
   };
 
@@ -1118,6 +1173,86 @@ export default function Reservations() {
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      {/* Import preview dialog */}
+      <Dialog open={importPreviewOpen} onOpenChange={setImportPreviewOpen} title="Revisar importación de reservas">
+        {importPreview && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 p-4 rounded-xl bg-muted/40">
+              <AlertCircle className="text-muted-foreground shrink-0 mt-0.5" size={20} />
+              <p className="text-sm font-medium">{importPreview.message}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 rounded-lg bg-green-50 dark:bg-green-950/20 text-center">
+                <div className="text-2xl font-bold text-green-600">{importPreview.reservationsToImport}</div>
+                <div className="text-xs text-muted-foreground mt-1">Reservas listas para importar</div>
+              </div>
+              <div className="p-3 rounded-lg bg-muted/40 text-center">
+                <div className="text-2xl font-bold text-muted-foreground">{importPreview.reservationsSkipped}</div>
+                <div className="text-xs text-muted-foreground mt-1">Reservas omitidas al procesar</div>
+              </div>
+            </div>
+
+            <div className="max-h-80 overflow-auto rounded-lg border border-border/60">
+              <Table>
+                <TableHeader className="bg-muted/30 sticky top-0 z-10">
+                  <TableRow>
+                    <TableHead>Plataforma</TableHead>
+                    <TableHead>Huésped</TableHead>
+                    <TableHead>Entrada</TableHead>
+                    <TableHead>Salida</TableHead>
+                    <TableHead className="text-right">Noches</TableHead>
+                    <TableHead className="text-right">Neto</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {importPreview.reservations.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">
+                        No hay reservas válidas para importar.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    importPreview.reservations.map((reservation, index) => (
+                      <TableRow key={`${reservation.source}-${index}`}>
+                        <TableCell>
+                          <Badge variant={reservation.platform as any} className={reservation.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
+                            {platformLabel(reservation.platform)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-medium">{reservation.guestName}</TableCell>
+                        <TableCell>{formatDate(reservation.checkIn)}</TableCell>
+                        <TableCell>{formatDate(reservation.checkOut)}</TableCell>
+                        <TableCell className="text-right">{reservation.nights}</TableCell>
+                        <TableCell className="text-right">{formatCurrency(reservation.netAmount)}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+
+            {importPreview.errors.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-destructive">Incidencias detectadas ({importPreview.errors.length}):</p>
+                <div className="max-h-24 overflow-y-auto space-y-1">
+                  {importPreview.errors.map((err, i) => (
+                    <p key={i} className="text-xs text-destructive bg-destructive/5 px-3 py-1.5 rounded">{err}</p>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 flex justify-end gap-3">
+              <Button type="button" variant="outline" onClick={() => setImportPreviewOpen(false)}>Cancelar</Button>
+              <Button type="button" onClick={handleConfirmImport} disabled={confirmingImport || importPreview.reservationsToImport === 0}>
+                {confirmingImport ? "Importando..." : "Confirmar importación"}
+              </Button>
+            </div>
+          </div>
+        )}
       </Dialog>
 
       {/* Import result dialog */}
