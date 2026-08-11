@@ -91,6 +91,18 @@ function normalizeHeader(value: unknown): string {
     .trim();
 }
 
+function normalizeImportedText(value: unknown): string {
+  let s = String(value ?? "").trim().replace(/\u00A0/g, " ");
+  if (/[ÃÂ]/.test(s)) {
+    try {
+      s = Buffer.from(s, "latin1").toString("utf8");
+    } catch {
+      // Keep original value if conversion fails.
+    }
+  }
+  return s;
+}
+
 function findHeaderIndex(headerRow: string[], keywords: string[]): number {
   return headerRow.findIndex((h) => keywords.some((keyword) => h.includes(keyword)));
 }
@@ -296,7 +308,7 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         continue;
       }
 
-      const guestName = String(row[colIdx.guest] ?? "").trim();
+      const guestName = normalizeImportedText(row[colIdx.guest]);
       if (!guestName) {
         payload.reservationsSkipped++;
         continue;
