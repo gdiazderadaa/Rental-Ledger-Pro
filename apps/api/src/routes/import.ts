@@ -133,6 +133,9 @@ function parseAmountValue(value: unknown): number | null {
   const raw = value.trim();
   if (!raw) return null;
 
+  // Avoid parsing date-like values (e.g. "14/08/2026") as currency amounts.
+  if (/^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$/.test(raw)) return null;
+
   let normalized = raw.replace(/[^\d.,-]/g, "");
   if (!normalized) return null;
 
@@ -268,7 +271,7 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
       checkIn: findHeaderIndex(headerRow, ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio"]),
       checkOut: findHeaderIndex(headerRow, ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion"]),
       nights: findHeaderIndex(headerRow, ["noches", "nights"]),
-      price: findHeaderIndex(headerRow, ["precio", "importe total", "total", "gross", "amount", "reservada"]),
+      price: findHeaderIndex(headerRow, ["precio", "importe total", "total", "gross", "amount", "ingresos", "importe"]),
       net: findHeaderIndex(headerRow, ["neto", "payout", "earnings", "cobro", "ganancia", "ingresos"]),
       cleaning: findHeaderIndex(headerRow, ["limpieza", "cleaning"]),
     };
@@ -306,8 +309,12 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
       const parsedNights = colIdx.nights >= 0 ? parseAmountValue(row[colIdx.nights]) : null;
       const nights = parsedNights && parsedNights > 0 ? Math.round(parsedNights) : nightsBetween(checkIn, checkOut);
       const parsedGross = colIdx.price >= 0 ? parseAmountValue(row[colIdx.price]) : null;
-      const parsedNet = colIdx.net >= 0 ? parseAmountValue(row[colIdx.net]) : null;
-      const grossAmount = parsedGross ?? parsedNet ?? 0;
+      const grossAmount = parsedGross ?? 0;
+      if (grossAmount <= 0) {
+        payload.errors.push(`Fila ${i + 1} (${sheetName}): importe bruto inválido`);
+        payload.reservationsSkipped++;
+        continue;
+      }
       const effectivePlatform: Platform = (platform === "private" && grossAmount === 0) ? "own" : platform;
 
       const platformFee = (effectivePlatform === "booking" || effectivePlatform === "airbnb")
