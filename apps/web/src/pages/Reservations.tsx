@@ -930,9 +930,9 @@ export default function Reservations() {
           <Select value={year.toString()} onChange={(e) => setYear(parseInt(e.target.value))} className="w-32 font-bold">
             {[2023, 2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
           </Select>
-          <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFileChange} />
+          <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv,text/csv" className="hidden" onChange={handleFileChange} />
           <Button variant="outline" onClick={handleImportClick} disabled={importing} className="gap-2">
-            <FileUp size={18} />{importing ? "Importando..." : "Importar Excel"}
+            <FileUp size={18} />{importing ? "Importando..." : "Importar archivo"}
           </Button>
           <Button onClick={openCreate} className="gap-2"><Plus size={18} /> Nueva Reserva</Button>
         </div>
@@ -949,7 +949,7 @@ export default function Reservations() {
             <h3 className="text-xl font-bold">No hay reservas</h3>
             <p className="text-muted-foreground mt-2 mb-6">No se encontraron reservas para el año {year}.</p>
             <Button variant="outline" onClick={handleImportClick} className="gap-2">
-              <FileUp size={18} /> Importar desde Excel
+              <FileUp size={18} /> Importar archivo
             </Button>
           </CardContent>
         </Card>
