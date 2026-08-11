@@ -101,23 +101,27 @@ function parseDateValue(value: unknown): string | null {
   }
 
   if (typeof value !== "string") return null;
-  const raw = value.trim();
+  const raw = value.trim().replace(/\u00A0/g, " ");
   if (!raw) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
 
-  const slashMatch = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (slashMatch) {
-    const day = Number(slashMatch[1]);
-    const month = Number(slashMatch[2]);
-    const year = Number(slashMatch[3]);
-    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  // Accept day-first dates with optional time suffix, e.g. 5/10/2024 or 5/10/2024 0:00:00
+  const dayFirstMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
+  if (dayFirstMatch) {
+    const day = Number(dayFirstMatch[1]);
+    const month = Number(dayFirstMatch[2]);
+    const yearRaw = Number(dayFirstMatch[3]);
+    const year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
   }
 
-  const dashMatch = raw.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
-  if (dashMatch) {
-    const day = Number(dashMatch[1]);
-    const month = Number(dashMatch[2]);
-    const year = Number(dashMatch[3]);
+  const slashMatch = raw.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+  if (slashMatch) {
+    const year = Number(slashMatch[1]);
+    const month = Number(slashMatch[2]);
+    const day = Number(slashMatch[3]);
     return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   }
 
