@@ -12,6 +12,12 @@ if (rawPort && (Number.isNaN(port) || port <= 0)) {
 }
 
 const basePath = process.env.BASE_PATH ?? "/";
+const packageVersion = process.env.npm_package_version ?? "0.0.0";
+const commitSha = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || process.env.COMMIT_SHA || "dev";
+const shortSha = commitSha.slice(0, 7);
+const buildDate = new Date().toISOString().slice(0, 10);
+const uiVersion = `v${packageVersion} (${shortSha})`;
+const uiBuildLabel = `${uiVersion} - ${buildDate}`;
 
 function spa404FallbackPlugin() {
   return {
@@ -27,6 +33,10 @@ function spa404FallbackPlugin() {
 }
 
 export default defineConfig({
+  define: {
+    "import.meta.env.VITE_UI_VERSION": JSON.stringify(uiVersion),
+    "import.meta.env.VITE_UI_BUILD": JSON.stringify(uiBuildLabel),
+  },
   base: basePath,
   plugins: [
     react(),
