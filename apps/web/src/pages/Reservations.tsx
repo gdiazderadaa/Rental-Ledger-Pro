@@ -74,6 +74,41 @@ interface ImportPreviewResult {
   reservations: ImportPreviewReservation[];
 }
 
+async function parseApiResponse(res: Response) {
+  const raw = await res.text();
+  const contentType = res.headers.get("content-type") ?? "";
+  const looksJson = contentType.includes("application/json") || raw.trim().startsWith("{") || raw.trim().startsWith("[");
+
+  if (!looksJson) {
+    return {
+      ok: false,
+      status: res.status,
+      data: null as unknown,
+      error: `El servidor devolvió una respuesta no válida (${res.status}).`,
+    };
+  }
+
+  try {
+    const data = JSON.parse(raw) as any;
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        data,
+        error: data?.error || data?.message || `Error HTTP ${res.status}`,
+      };
+    }
+    return { ok: true, status: res.status, data, error: "" };
+  } catch {
+    return {
+      ok: false,
+      status: res.status,
+      data: null as unknown,
+      error: `No se pudo interpretar la respuesta del servidor (${res.status}).`,
+    };
+  }
+}
+
 function profit(r: Reservation) {
   return r.netAmount - r.cleaningCost;
 }
@@ -870,12 +905,28 @@ export default function Reservations() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch(`${API_BASE}/api/import/preview`, { method: "POST", body: formData });
-      const preview = await res.json();
-      if (!res.ok) throw new Error(preview?.error || "No se pudo previsualizar la importación");
+      const previewRes = await fetch(`${API_BASE}/api/import/preview`, { method: "POST", body: formData });
+      const previewParsed = await parseApiResponse(previewRes);
 
-      setImportPreview(preview);
-      setImportPreviewOpen(true);
+      if (previewParsed.ok) {
+        setImportPreview(previewParsed.data as ImportPreviewResult);
+        setImportPreviewOpen(true);
+        return;
+      }
+
+      // Backward compatibility: if preview endpoint is unavailable, use legacy direct import.
+      if (previewParsed.status === 404) {
+        const legacyRes = await fetch(`${API_BASE}/api/import/excel`, { method: "POST", body: formData });
+        const legacyParsed = await parseApiResponse(legacyRes);
+        if (!legacyParsed.ok) throw new Error(legacyParsed.error || "No se pudo importar el archivo");
+        setImportResult(legacyParsed.data as ImportResult);
+        setImportResultOpen(true);
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
+        return;
+      }
+
+      throw new Error(previewParsed.error || "No se pudo previsualizar la importación");
     } catch (err) {
       setImportResult({ message: "Error al importar el archivo.", reservationsImported: 0, reservationsSkipped: 0, withdrawalsImported: 0, withdrawalsSkipped: 0, errors: [String(err)] });
       setImportResultOpen(true);
@@ -893,12 +944,12 @@ export default function Reservations() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: importPreview.token }),
       });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result?.error || "No se pudo confirmar la importación");
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok) throw new Error(parsed.error || "No se pudo confirmar la importación");
 
       setImportPreviewOpen(false);
       setImportPreview(null);
-      setImportResult(result);
+      setImportResult(parsed.data as ImportResult);
       setImportResultOpen(true);
       queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
       queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
