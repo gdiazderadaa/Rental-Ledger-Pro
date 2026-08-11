@@ -914,16 +914,8 @@ export default function Reservations() {
         return;
       }
 
-      // Backward compatibility: if preview endpoint is unavailable, use legacy direct import.
       if (previewParsed.status === 404) {
-        const legacyRes = await fetch(`${API_BASE}/api/import/excel`, { method: "POST", body: formData });
-        const legacyParsed = await parseApiResponse(legacyRes);
-        if (!legacyParsed.ok) throw new Error(legacyParsed.error || "No se pudo importar el archivo");
-        setImportResult(legacyParsed.data as ImportResult);
-        setImportResultOpen(true);
-        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
-        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
-        return;
+        throw new Error("El servidor no soporta previsualización de importación. Actualiza la API para poder confirmar reservas antes de importar.");
       }
 
       throw new Error(previewParsed.error || "No se pudo previsualizar la importación");
@@ -937,6 +929,7 @@ export default function Reservations() {
 
   const handleConfirmImport = async () => {
     if (!importPreview) return;
+    const shouldRefreshCurrentYear = importPreview.reservations.some((reservation) => reservation.year === year);
     setConfirmingImport(true);
     try {
       const res = await fetch(`${API_BASE}/api/import/confirm`, {
@@ -951,8 +944,11 @@ export default function Reservations() {
       setImportPreview(null);
       setImportResult(parsed.data as ImportResult);
       setImportResultOpen(true);
-      queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey() });
-      queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
+      if ((parsed.data as ImportResult).reservationsImported > 0 && shouldRefreshCurrentYear) {
+        queryClient.invalidateQueries({ queryKey: getListReservationsQueryKey({ year }) });
+        queryClient.refetchQueries({ queryKey: getListReservationsQueryKey({ year }), type: "active" });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
+      }
     } catch (err) {
       setImportResult({ message: "Error al confirmar la importación.", reservationsImported: 0, reservationsSkipped: 0, withdrawalsImported: 0, withdrawalsSkipped: 0, errors: [String(err)] });
       setImportResultOpen(true);
