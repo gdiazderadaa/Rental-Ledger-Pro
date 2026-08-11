@@ -119,13 +119,14 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   children: React.ReactNode;
+  contentClassName?: string;
 }
-export function Dialog({ open, onOpenChange, title, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, children, contentClassName }: DialogProps) {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity" onClick={() => onOpenChange(false)} />
-      <div className="relative z-50 w-full max-w-lg rounded-2xl bg-background p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200 m-4 max-h-[90vh] overflow-y-auto">
+      <div className={cn("relative z-50 w-full max-w-lg rounded-2xl bg-background p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200 m-4 max-h-[90vh] overflow-y-auto", contentClassName)}>
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-2xl font-display font-bold text-foreground">{title}</h2>
           <button onClick={() => onOpenChange(false)} className="rounded-full p-2 hover:bg-muted transition-colors">

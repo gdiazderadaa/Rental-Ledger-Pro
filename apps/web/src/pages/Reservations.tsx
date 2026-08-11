@@ -1223,7 +1223,12 @@ export default function Reservations() {
       </Dialog>
 
       {/* Import preview dialog */}
-      <Dialog open={importPreviewOpen} onOpenChange={setImportPreviewOpen} title="Revisar importación de reservas">
+      <Dialog
+        open={importPreviewOpen}
+        onOpenChange={setImportPreviewOpen}
+        title="Revisar importación de reservas"
+        contentClassName="max-w-[96vw] lg:max-w-6xl"
+      >
         {importPreview && (
           <div className="space-y-4">
             <div className="flex items-start gap-3 p-4 rounded-xl bg-muted/40">
@@ -1251,13 +1256,17 @@ export default function Reservations() {
                     <TableHead>Entrada</TableHead>
                     <TableHead>Salida</TableHead>
                     <TableHead className="text-right">Noches</TableHead>
+                    <TableHead className="text-right">Bruto</TableHead>
+                    <TableHead className="text-right">IVA</TableHead>
                     <TableHead className="text-right">Neto</TableHead>
+                    <TableHead className="text-right">Limpieza</TableHead>
+                    <TableHead className="text-right">Año</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {importPreview.reservations.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">
+                      <TableCell colSpan={10} className="text-center text-sm text-muted-foreground py-6">
                         No hay reservas válidas para importar.
                       </TableCell>
                     </TableRow>
@@ -1273,7 +1282,11 @@ export default function Reservations() {
                         <TableCell>{formatDate(reservation.checkIn)}</TableCell>
                         <TableCell>{formatDate(reservation.checkOut)}</TableCell>
                         <TableCell className="text-right">{reservation.nights}</TableCell>
+                        <TableCell className="text-right">{formatCurrency(reservation.grossAmount)}</TableCell>
+                        <TableCell className="text-right text-destructive">-{formatCurrency(reservation.platformFee)}</TableCell>
                         <TableCell className="text-right">{formatCurrency(reservation.netAmount)}</TableCell>
+                        <TableCell className="text-right text-orange-600">-{formatCurrency(reservation.cleaningCost)}</TableCell>
+                        <TableCell className="text-right">{reservation.year}</TableCell>
                       </TableRow>
                     ))
                   )}
