@@ -110,7 +110,7 @@ function findHeaderIndex(headerRow: string[], keywords: string[]): number {
   return headerRow.findIndex((h) => keywords.some((keyword) => h.includes(keyword)));
 }
 
-function parseDateValue(value: unknown): string | null {
+function parseDateValue(value: unknown, order: "dmy" | "mdy" = "dmy"): string | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return excelDateToISO(value);
   }
@@ -120,13 +120,14 @@ function parseDateValue(value: unknown): string | null {
   if (!raw) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
 
-  // Accept day-first dates with optional time suffix, e.g. 5/10/2024 or 5/10/2024 0:00:00
-  const dayFirstMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
-  if (dayFirstMatch) {
-    const day = Number(dayFirstMatch[1]);
-    const month = Number(dayFirstMatch[2]);
-    const yearRaw = Number(dayFirstMatch[3]);
+  const dateMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
+  if (dateMatch) {
+    const first = Number(dateMatch[1]);
+    const second = Number(dateMatch[2]);
+    const yearRaw = Number(dateMatch[3]);
     const year = yearRaw < 100 ? 2000 + yearRaw : yearRaw;
+    const month = order === "mdy" ? first : second;
+    const day = order === "mdy" ? second : first;
     if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
       return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     }
@@ -186,6 +187,14 @@ function nightsBetween(checkInISO: string, checkOutISO: string): number {
   const checkOut = new Date(`${checkOutISO}T00:00:00Z`);
   const diff = Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
   return Math.max(1, diff);
+}
+
+function validateReservationDates(checkIn: string, checkOut: string, nights: number) {
+  const computedNights = nightsBetween(checkIn, checkOut);
+  if (computedNights !== nights) {
+    return `las fechas no coinciden con ${nights} noches (calculadas: ${computedNights})`;
+  }
+  return null;
 }
 
 function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: string[]): "airbnb" | null {
@@ -326,8 +335,9 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         continue;
       }
 
-      const checkIn = parseDateValue(row[colIdx.checkIn]);
-      const checkOut = parseDateValue(row[colIdx.checkOut]);
+      const dateOrder = platform === "airbnb" ? "mdy" : "dmy";
+      const checkIn = parseDateValue(row[colIdx.checkIn], dateOrder);
+      const checkOut = parseDateValue(row[colIdx.checkOut], dateOrder);
       if (!checkIn || !checkOut) {
         payload.errors.push(`Fila ${i + 1} (${sheetName}): fechas inválidas`);
         payload.reservationsSkipped++;
@@ -336,6 +346,12 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
 
       const parsedNights = colIdx.nights >= 0 ? parseAmountValue(row[colIdx.nights]) : null;
       const nights = parsedNights && parsedNights > 0 ? Math.round(parsedNights) : nightsBetween(checkIn, checkOut);
+      const nightsValidationError = validateReservationDates(checkIn, checkOut, nights);
+      if (nightsValidationError) {
+        payload.errors.push(`Fila ${i + 1} (${sheetName}): ${nightsValidationError}`);
+        payload.reservationsSkipped++;
+        continue;
+      }
       const guestsCount = colIdx.adults >= 0 ? parseWholeCount(row[colIdx.adults], 1) : 1;
       const childrenCount = colIdx.children >= 0 ? parseWholeCount(row[colIdx.children], 0) : 0;
       const babiesCount = colIdx.babies >= 0 ? parseWholeCount(row[colIdx.babies], 0) : 0;
@@ -400,7 +416,7 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
 
       if (rawDate === null || rawAmount === null) continue;
 
-      const date = parseDateValue(rawDate);
+      const date = parseDateValue(rawDate, "dmy");
       const amount = parseAmountValue(rawAmount);
       if (!date || amount == null || amount <= 0) {
         payload.withdrawalsSkipped++;
