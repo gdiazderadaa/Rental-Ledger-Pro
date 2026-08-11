@@ -1279,10 +1279,10 @@ export default function Reservations() {
                   <TableRow>
                     <TableHead>Plataforma</TableHead>
                     <TableHead>Huésped</TableHead>
+                    <TableHead className="text-right">A/N/B</TableHead>
                     <TableHead>Entrada</TableHead>
                     <TableHead>Salida</TableHead>
                     <TableHead className="text-right">Noches</TableHead>
-                    <TableHead className="text-right">A/N/B</TableHead>
                     <TableHead className="text-right">Bruto</TableHead>
                     <TableHead className="text-right">IVA</TableHead>
                     <TableHead className="text-right">Neto</TableHead>
@@ -1306,10 +1306,10 @@ export default function Reservations() {
                           </Badge>
                         </TableCell>
                         <TableCell className="font-medium">{reservation.guestName}</TableCell>
+                        <TableCell className="text-right">{`${reservation.guestsCount ?? 1}/${reservation.childrenCount ?? 0}/${reservation.babiesCount ?? 0}`}</TableCell>
                         <TableCell>{formatDate(reservation.checkIn)}</TableCell>
                         <TableCell>{formatDate(reservation.checkOut)}</TableCell>
                         <TableCell className="text-right">{reservation.nights}</TableCell>
-                        <TableCell className="text-right">{`${reservation.guestsCount ?? 1}/${reservation.childrenCount ?? 0}/${reservation.babiesCount ?? 0}`}</TableCell>
                         <TableCell className="text-right">{formatCurrency(reservation.grossAmount)}</TableCell>
                         <TableCell className="text-right text-destructive">-{formatCurrency(reservation.platformFee)}</TableCell>
                         <TableCell className="text-right">{formatCurrency(reservation.netAmount)}</TableCell>
