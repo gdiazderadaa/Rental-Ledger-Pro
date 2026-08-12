@@ -5,13 +5,11 @@ import { randomUUID } from "node:crypto";
 import { db } from "@workspace/db";
 import { reservationsTable, cleaningsTable, withdrawalsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
+import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
 
-const CLEANING_COST_SHORT = 55;
-const CLEANING_COST_LONG = 75;
-const LONG_STAY_THRESHOLD = 15;
 const DEFAULT_CLEANER_NAME = "Nevi";
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
 const IMPORT_VAT_RATE = 0.24;
@@ -405,7 +403,7 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
 
   const cost = (cleaningCost != null && cleaningCost > 0)
     ? cleaningCost
-    : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
+    : await getCleaningCostFromDB(nights, checkOut);
 
   const dateObj = new Date(checkOut);
   const year = dateObj.getFullYear();
@@ -422,12 +420,12 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
   });
 }
 
-function parseWorkbookToPayload(
+async function parseWorkbookToPayload(
   workbook: XLSX.WorkBook,
   uploadedFileName: string,
   mapping?: ImportColumnMapping,
   platformDefault?: Platform | null
-): { payload: ParsedImportPayload; columns: ImportColumnOption[]; mapping: ImportColumnMapping } {
+): Promise<{ payload: ParsedImportPayload; columns: ImportColumnOption[]; mapping: ImportColumnMapping }> {
   const payload: ParsedImportPayload = {
     reservations: [],
     withdrawals: [],
@@ -437,6 +435,16 @@ function parseWorkbookToPayload(
   };
   const resolvedMapping: ImportColumnMapping = {};
   let columns: ImportColumnOption[] = [];
+  const cleaningCostCache = new Map<string, number>();
+
+  const resolveCleaningCost = async (nights: number, reservationDate: string) => {
+    const cacheKey = `${nights}|${reservationDate}`;
+    const cached = cleaningCostCache.get(cacheKey);
+    if (cached != null) return cached;
+    const computed = await getCleaningCostFromDB(nights, reservationDate);
+    cleaningCostCache.set(cacheKey, computed);
+    return computed;
+  };
 
   const reservationSheets = workbook.SheetNames.filter(
     (n) => !n.toLowerCase().includes("limpieza") && !n.toLowerCase().includes("totales")
@@ -552,7 +560,9 @@ function parseWorkbookToPayload(
         : 0;
       const netAmount = Number((grossAmount - platformFee).toFixed(2));
       const rawCleaning = colIdx.cleaning >= 0 ? parseAmountValue(row[colIdx.cleaning]) : null;
-      const cleaningCost = rawCleaning && rawCleaning > 0 ? rawCleaning : (nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG);
+      const cleaningCost = rawCleaning && rawCleaning > 0
+        ? rawCleaning
+        : await resolveCleaningCost(nights, checkIn);
       const accountingDate = accountingDateForReservation(effectivePlatform, checkIn, checkOut);
       const year = accountingDate.getUTCFullYear();
       const month = accountingDate.getUTCMonth() + 1;
@@ -739,7 +749,7 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
 
   cleanupPreviewStore();
   const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-  const parsed = parseWorkbookToPayload(workbook, req.file.originalname ?? "");
+  const parsed = await parseWorkbookToPayload(workbook, req.file.originalname ?? "");
   const payload = parsed.payload;
   const defaultPlatform = payload.reservations[0]?.platform ?? null;
 
@@ -815,7 +825,7 @@ router.post("/import/preview/remap", async (req, res) => {
   }
 
   const workbook = XLSX.read(entry.fileBuffer, { type: "buffer" });
-  const parsed = parseWorkbookToPayload(workbook, entry.fileName, mapping, platformDefault);
+  const parsed = await parseWorkbookToPayload(workbook, entry.fileName, mapping, platformDefault);
   entry.payload = parsed.payload;
   entry.columns = parsed.columns;
   entry.mapping = parsed.mapping;
@@ -865,7 +875,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
   }
 
   const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-  const payload = parseWorkbookToPayload(workbook, req.file.originalname ?? "").payload;
+  const payload = (await parseWorkbookToPayload(workbook, req.file.originalname ?? "")).payload;
   const result = await confirmPayloadImport(payload);
   res.json(result);
 });
