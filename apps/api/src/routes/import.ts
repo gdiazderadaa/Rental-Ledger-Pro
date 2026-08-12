@@ -191,12 +191,7 @@ function parseReservationDatesWithNights(
     }
   }
 
-  return {
-    checkIn: checkInDmy,
-    checkOut: checkOutDmy,
-    nights: dmyNights,
-    warning: `las fechas no coinciden con ${importedNights} noches (calculadas: ${dmyNights})`,
-  };
+  return null;
 }
 
 function parseAmountValue(value: unknown): number | null {
@@ -396,7 +391,9 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         platform
       );
       if (!reservationDates) {
-        payload.errors.push(`Fila ${i + 1} (${sheetName}): fechas inválidas`);
+        payload.errors.push(
+          `Fila ${i + 1} (${sheetName}): las fechas no coinciden con las ${parsedNights ?? "?"} noches del archivo`
+        );
         payload.reservationsSkipped++;
         continue;
       }

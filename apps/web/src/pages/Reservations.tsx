@@ -1259,7 +1259,10 @@ export default function Reservations() {
           <div className="space-y-4">
             <div className="flex items-start gap-3 p-4 rounded-xl bg-muted/40">
               <AlertCircle className="text-muted-foreground shrink-0 mt-0.5" size={20} />
-              <p className="text-sm font-medium">{importPreview.message}</p>
+              <div className="space-y-1">
+                <p className="text-sm font-medium">{importPreview.message}</p>
+                <p className="text-xs text-muted-foreground">La tabla inferior muestra exactamente las reservas que se van a importar.</p>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1277,6 +1280,7 @@ export default function Reservations() {
               <Table>
                 <TableHeader className="bg-muted/30 sticky top-0 z-10">
                   <TableRow>
+                    <TableHead>Origen</TableHead>
                     <TableHead>Plataforma</TableHead>
                     <TableHead>Huésped</TableHead>
                     <TableHead className="text-right">A/N/B</TableHead>
@@ -1293,13 +1297,14 @@ export default function Reservations() {
                 <TableBody>
                   {importPreview.reservations.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={11} className="text-center text-sm text-muted-foreground py-6">
+                      <TableCell colSpan={12} className="text-center text-sm text-muted-foreground py-6">
                         No hay reservas válidas para importar.
                       </TableCell>
                     </TableRow>
                   ) : (
                     importPreview.reservations.map((reservation, index) => (
                       <TableRow key={`${reservation.source}-${index}`}>
+                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{reservation.source}</TableCell>
                         <TableCell>
                           <Badge variant={reservation.platform as any} className={reservation.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
                             {platformLabel(reservation.platform)}
