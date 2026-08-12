@@ -117,6 +117,9 @@ function findHeaderIndex(headerRow: string[], keywords: string[]): number {
 
 function parseDateValue(value: unknown, order: "dmy" | "mdy" = "dmy"): string | null {
   if (typeof value === "number" && Number.isFinite(value)) {
+    // Excel serial dates for modern reservations are large values.
+    // This avoids treating fields like adults/nights as dates (e.g. 2 -> 1899-12-31).
+    if (value < 20000 || value > 80000) return null;
     return excelDateToISO(value);
   }
 
@@ -213,12 +216,19 @@ function findRowDatePairMatchingNights(
     if (mdy) dateCandidatesMdy.push(mdy);
   }
 
+  const isReasonableReservationDate = (isoDate: string) => {
+    const year = Number(isoDate.slice(0, 4));
+    return Number.isFinite(year) && year >= 2000 && year <= 2100;
+  };
+
   const tryCandidates = (candidates: string[], orderLabel: "dd/mm/yyyy" | "mm/dd/yyyy") => {
     for (let i = 0; i < candidates.length; i++) {
       for (let j = 0; j < candidates.length; j++) {
         if (i === j) continue;
         const checkIn = candidates[i];
         const checkOut = candidates[j];
+        if (!isReasonableReservationDate(checkIn) || !isReasonableReservationDate(checkOut)) continue;
+        if (checkOut <= checkIn) continue;
         const diff = nightsBetween(checkIn, checkOut);
         if (diff === importedNights) {
           return {
