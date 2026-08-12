@@ -94,6 +94,33 @@ const IMPORT_FIELD_KEYWORDS: Record<ImportField, string[]> = {
   cleaning: ["limpieza", "cleaning"],
 };
 
+function findHeaderKeyByCandidates(headerRow: string[], candidates: string[]): string | undefined {
+  const normalizedCandidates = candidates.map((candidate) => normalizeHeader(candidate)).filter(Boolean);
+  for (const candidate of normalizedCandidates) {
+    const exact = headerRow.find((h) => h === candidate);
+    if (exact) return exact;
+  }
+  for (const candidate of normalizedCandidates) {
+    const contains = headerRow.find((h) => h.includes(candidate));
+    if (contains) return contains;
+  }
+  return undefined;
+}
+
+function getPlatformDefaultMapping(headerRow: string[], platform: Platform | null): ImportColumnMapping {
+  if (platform !== "booking") return {};
+  const mapping: ImportColumnMapping = {};
+
+  mapping.guest = findHeaderKeyByCandidates(headerRow, ["Guest name", "Booker name"]);
+  mapping.checkIn = findHeaderKeyByCandidates(headerRow, ["Arrival"]);
+  mapping.checkOut = findHeaderKeyByCandidates(headerRow, ["Departure"]);
+  mapping.nights = findHeaderKeyByCandidates(headerRow, ["Room nights"]);
+  mapping.adults = findHeaderKeyByCandidates(headerRow, ["Persons"]);
+  mapping.price = findHeaderKeyByCandidates(headerRow, ["Final amount", "Original amount"]);
+
+  return mapping;
+}
+
 function buildColumnOptions(headerRaw: unknown[], headerNormalized: string[]): ImportColumnOption[] {
   const options: ImportColumnOption[] = [];
   const seen = new Set<string>();
@@ -465,17 +492,21 @@ async function parseWorkbookToPayload(
       columns = buildColumnOptions(headerRaw, headerRow);
     }
     const defaultPlatform = detectDefaultPlatform(sheetName, uploadedFileName, headerRow);
+    const mappingWithDefaults: ImportColumnMapping = {
+      ...getPlatformDefaultMapping(headerRow, platformDefault ?? defaultPlatform),
+      ...(mapping ?? {}),
+    };
 
-    const platformCol = resolveColumnIndex("platform", headerRow, mapping);
-    const guestCol = resolveColumnIndex("guest", headerRow, mapping);
-    const checkInCol = resolveColumnIndex("checkIn", headerRow, mapping);
-    const checkOutCol = resolveColumnIndex("checkOut", headerRow, mapping);
-    const nightsCol = resolveColumnIndex("nights", headerRow, mapping);
-    const adultsCol = resolveColumnIndex("adults", headerRow, mapping);
-    const childrenCol = resolveColumnIndex("children", headerRow, mapping);
-    const babiesCol = resolveColumnIndex("babies", headerRow, mapping);
-    const priceCol = resolveColumnIndex("price", headerRow, mapping);
-    const cleaningCol = resolveColumnIndex("cleaning", headerRow, mapping);
+    const platformCol = resolveColumnIndex("platform", headerRow, mappingWithDefaults);
+    const guestCol = resolveColumnIndex("guest", headerRow, mappingWithDefaults);
+    const checkInCol = resolveColumnIndex("checkIn", headerRow, mappingWithDefaults);
+    const checkOutCol = resolveColumnIndex("checkOut", headerRow, mappingWithDefaults);
+    const nightsCol = resolveColumnIndex("nights", headerRow, mappingWithDefaults);
+    const adultsCol = resolveColumnIndex("adults", headerRow, mappingWithDefaults);
+    const childrenCol = resolveColumnIndex("children", headerRow, mappingWithDefaults);
+    const babiesCol = resolveColumnIndex("babies", headerRow, mappingWithDefaults);
+    const priceCol = resolveColumnIndex("price", headerRow, mappingWithDefaults);
+    const cleaningCol = resolveColumnIndex("cleaning", headerRow, mappingWithDefaults);
 
     if (platformCol.mappedKey && !resolvedMapping.platform) resolvedMapping.platform = platformCol.mappedKey;
     if (guestCol.mappedKey && !resolvedMapping.guest) resolvedMapping.guest = guestCol.mappedKey;
