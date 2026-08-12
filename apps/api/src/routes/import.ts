@@ -90,7 +90,11 @@ function normalizeHeader(value: unknown): string {
   return s
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[º°]/g, "o")
+    .replace(/[ª]/g, "a")
+    .replace(/[^a-zA-Z0-9]+/g, " ")
     .toLowerCase()
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -107,7 +111,8 @@ function normalizeImportedText(value: unknown): string {
 }
 
 function findHeaderIndex(headerRow: string[], keywords: string[]): number {
-  return headerRow.findIndex((h) => keywords.some((keyword) => h.includes(keyword)));
+  const normalizedKeywords = keywords.map((keyword) => normalizeHeader(keyword)).filter(Boolean);
+  return headerRow.findIndex((h) => normalizedKeywords.some((keyword) => h.includes(keyword)));
 }
 
 function parseDateValue(value: unknown, order: "dmy" | "mdy" = "dmy"): string | null {
@@ -194,6 +199,46 @@ function parseReservationDatesWithNights(
   return null;
 }
 
+function findRowDatePairMatchingNights(
+  row: (string | number | null)[],
+  importedNights: number
+): { checkIn: string; checkOut: string; warning: string } | null {
+  const dateCandidatesDmy: string[] = [];
+  const dateCandidatesMdy: string[] = [];
+
+  for (const cell of row) {
+    const dmy = parseDateValue(cell, "dmy");
+    if (dmy) dateCandidatesDmy.push(dmy);
+    const mdy = parseDateValue(cell, "mdy");
+    if (mdy) dateCandidatesMdy.push(mdy);
+  }
+
+  const tryCandidates = (candidates: string[], orderLabel: "dd/mm/yyyy" | "mm/dd/yyyy") => {
+    for (let i = 0; i < candidates.length; i++) {
+      for (let j = 0; j < candidates.length; j++) {
+        if (i === j) continue;
+        const checkIn = candidates[i];
+        const checkOut = candidates[j];
+        const diff = nightsBetween(checkIn, checkOut);
+        if (diff === importedNights) {
+          return {
+            checkIn,
+            checkOut,
+            warning: `fechas inferidas por validación de noches (${orderLabel})`,
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  return (
+    tryCandidates(dateCandidatesDmy, "dd/mm/yyyy") ||
+    tryCandidates(dateCandidatesMdy, "mm/dd/yyyy") ||
+    null
+  );
+}
+
 function parseAmountValue(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "string") return null;
@@ -248,11 +293,14 @@ function validateReservationDates(checkIn: string, checkOut: string, nights: num
 function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: string[]): "airbnb" | null {
   const source = `${sheetName} ${fileName}`.toLowerCase();
   if (source.includes("airbnb")) return "airbnb";
+  const hasConfirmationCode = headerRow.some((h) => h.includes("confirmation code") || h.includes("codigo de confirmacion"));
+  const hasCheckIn = headerRow.some((h) => h.includes("check in") || h.includes("entrada") || h.includes("fecha de inicio"));
+  const hasCheckOut = headerRow.some((h) => h.includes("check out") || h.includes("salida") || h.includes("fecha de finalizacion"));
+  if (hasConfirmationCode && hasCheckIn && hasCheckOut) return "airbnb";
+
   const looksLikeAirbnb =
-    headerRow.some((h) => h.includes("confirmation code") || h.includes("codigo de confirmacion")) ||
-    (headerRow.some((h) => h.includes("guest") || h.includes("huesped")) &&
-      headerRow.some((h) => h.includes("check-in") || h.includes("check in") || h.includes("entrada") || h.includes("fecha de inicio")) &&
-      headerRow.some((h) => h.includes("checkout") || h.includes("check out") || h.includes("salida") || h.includes("fecha de finalizacion")));
+    hasConfirmationCode ||
+    (headerRow.some((h) => h.includes("guest") || h.includes("huesped") || h.includes("nombre de la persona")) && hasCheckIn && hasCheckOut);
   return looksLikeAirbnb ? "airbnb" : null;
 }
 
@@ -349,7 +397,7 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
 
     const colIdx = {
       platform: findHeaderIndex(headerRow, ["plataforma", "platform", "canal", "source"]),
-      guest: findHeaderIndex(headerRow, ["nombre", "huesped", "hu", "guest"]),
+      guest: findHeaderIndex(headerRow, ["nombre", "nombre de la persona", "huesped", "hu", "guest"]),
       checkIn: findHeaderIndex(headerRow, ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio"]),
       checkOut: findHeaderIndex(headerRow, ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion"]),
       nights: findHeaderIndex(headerRow, ["noches", "nights"]),
@@ -390,19 +438,26 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         parsedNights,
         platform
       );
-      if (!reservationDates) {
+      const importedNights = parsedNights != null && parsedNights > 0 ? Math.round(parsedNights) : null;
+      const rowDateFallback =
+        !reservationDates && importedNights != null
+          ? findRowDatePairMatchingNights(row, importedNights)
+          : null;
+
+      if (!reservationDates && !rowDateFallback) {
         payload.errors.push(
-          `Fila ${i + 1} (${sheetName}): las fechas no coinciden con las ${parsedNights ?? "?"} noches del archivo`
+          `Fila ${i + 1} (${sheetName}): las fechas no coinciden con las ${importedNights ?? "?"} noches del archivo`
         );
         payload.reservationsSkipped++;
         continue;
       }
 
-      const checkIn = reservationDates.checkIn;
-      const checkOut = reservationDates.checkOut;
-      const nights = reservationDates.nights;
-      if (reservationDates.warning) {
-        payload.errors.push(`Fila ${i + 1} (${sheetName}): ${reservationDates.warning}`);
+      const checkIn = reservationDates?.checkIn ?? rowDateFallback!.checkIn;
+      const checkOut = reservationDates?.checkOut ?? rowDateFallback!.checkOut;
+      const nights = reservationDates?.nights ?? importedNights!;
+      const dateWarning = reservationDates?.warning ?? rowDateFallback?.warning;
+      if (dateWarning) {
+        payload.errors.push(`Fila ${i + 1} (${sheetName}): ${dateWarning}`);
       }
       const guestsCount = colIdx.adults >= 0 ? parseWholeCount(row[colIdx.adults], 1) : 1;
       const childrenCount = colIdx.children >= 0 ? parseWholeCount(row[colIdx.children], 0) : 0;
