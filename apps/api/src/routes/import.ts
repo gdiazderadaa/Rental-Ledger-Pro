@@ -78,6 +78,7 @@ interface PreviewEntry {
   fileName: string;
   columns: ImportColumnOption[];
   mapping: ImportColumnMapping;
+  platformDefault: Platform | null;
 }
 
 const previewStore = new Map<string, PreviewEntry>();
@@ -327,9 +328,11 @@ function validateReservationDates(checkIn: string, checkOut: string, nights: num
   return null;
 }
 
-function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: string[]): "airbnb" | null {
+function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: string[]): Platform | null {
   const source = `${sheetName} ${fileName}`.toLowerCase();
   if (source.includes("airbnb")) return "airbnb";
+  if (source.includes("booking")) return "booking";
+
   const hasConfirmationCode = headerRow.some((h) => h.includes("confirmation code") || h.includes("codigo de confirmacion"));
   const hasCheckIn = headerRow.some((h) => h.includes("check in") || h.includes("entrada") || h.includes("fecha de inicio"));
   const hasCheckOut = headerRow.some((h) => h.includes("check out") || h.includes("salida") || h.includes("fecha de finalizacion"));
@@ -338,7 +341,19 @@ function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: s
   const looksLikeAirbnb =
     hasConfirmationCode ||
     (headerRow.some((h) => h.includes("guest") || h.includes("huesped") || h.includes("nombre de la persona")) && hasCheckIn && hasCheckOut);
-  return looksLikeAirbnb ? "airbnb" : null;
+  if (looksLikeAirbnb) return "airbnb";
+
+  const hasBookingReservationNumber = headerRow.some((h) => h.includes("reservation number"));
+  const hasBookingFinalAmount = headerRow.some((h) => h.includes("final amount"));
+  const hasBookingBooker = headerRow.some((h) => h.includes("booker name"));
+  const hasBookingGuest = headerRow.some((h) => h.includes("guest name"));
+  const hasBookingRoomNights = headerRow.some((h) => h.includes("room nights") || h.includes("nights"));
+
+  if (hasCheckIn && hasCheckOut && hasBookingReservationNumber && hasBookingFinalAmount && hasBookingRoomNights && (hasBookingBooker || hasBookingGuest)) {
+    return "booking";
+  }
+
+  return null;
 }
 
 function isBusinessDay(date: Date) {
@@ -410,7 +425,8 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
 function parseWorkbookToPayload(
   workbook: XLSX.WorkBook,
   uploadedFileName: string,
-  mapping?: ImportColumnMapping
+  mapping?: ImportColumnMapping,
+  platformDefault?: Platform | null
 ): { payload: ParsedImportPayload; columns: ImportColumnOption[]; mapping: ImportColumnMapping } {
   const payload: ParsedImportPayload = {
     reservations: [],
@@ -487,7 +503,7 @@ function parseWorkbookToPayload(
       if (!row) continue;
 
       const platformRaw = colIdx.platform >= 0 ? String(row[colIdx.platform] ?? "") : "";
-      const platform = normalizePlatform(platformRaw) ?? defaultPlatform;
+      const platform = platformDefault ?? normalizePlatform(platformRaw) ?? defaultPlatform;
       if (!platform) {
         payload.reservationsSkipped++;
         continue;
@@ -725,6 +741,7 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
   const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
   const parsed = parseWorkbookToPayload(workbook, req.file.originalname ?? "");
   const payload = parsed.payload;
+  const defaultPlatform = payload.reservations[0]?.platform ?? null;
 
   const token = randomUUID();
   previewStore.set(token, {
@@ -734,6 +751,7 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
     fileName: req.file.originalname ?? "",
     columns: parsed.columns,
     mapping: parsed.mapping,
+    platformDefault: defaultPlatform,
   });
 
   res.json({
@@ -748,6 +766,7 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
     reservations: payload.reservations,
     columns: parsed.columns,
     mapping: parsed.mapping,
+    platformDefault: defaultPlatform,
   });
 });
 
@@ -789,11 +808,18 @@ router.post("/import/preview/remap", async (req, res) => {
     }
   }
 
+  const rawPlatformDefault = req.body?.platformDefault;
+  let platformDefault: Platform | null = entry.platformDefault;
+  if (rawPlatformDefault === "booking" || rawPlatformDefault === "airbnb" || rawPlatformDefault === "private" || rawPlatformDefault === "own") {
+    platformDefault = rawPlatformDefault;
+  }
+
   const workbook = XLSX.read(entry.fileBuffer, { type: "buffer" });
-  const parsed = parseWorkbookToPayload(workbook, entry.fileName, mapping);
+  const parsed = parseWorkbookToPayload(workbook, entry.fileName, mapping, platformDefault);
   entry.payload = parsed.payload;
   entry.columns = parsed.columns;
   entry.mapping = parsed.mapping;
+  entry.platformDefault = platformDefault;
   entry.createdAt = Date.now();
   previewStore.set(token, entry);
 
@@ -809,6 +835,7 @@ router.post("/import/preview/remap", async (req, res) => {
     reservations: parsed.payload.reservations,
     columns: parsed.columns,
     mapping: parsed.mapping,
+    platformDefault,
   });
 });
 

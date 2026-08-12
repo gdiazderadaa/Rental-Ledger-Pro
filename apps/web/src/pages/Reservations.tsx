@@ -69,7 +69,6 @@ interface ImportPreviewReservation {
 }
 
 type ImportMappingField =
-  | "platform"
   | "guest"
   | "checkIn"
   | "checkOut"
@@ -88,7 +87,6 @@ interface ImportColumnOption {
 }
 
 const IMPORT_MAPPING_FIELDS: Array<{ key: ImportMappingField; label: string }> = [
-  { key: "platform", label: "Plataforma" },
   { key: "guest", label: "Huésped" },
   { key: "checkIn", label: "Entrada" },
   { key: "checkOut", label: "Salida" },
@@ -111,6 +109,7 @@ interface ImportPreviewResult {
   reservations: ImportPreviewReservation[];
   columns: ImportColumnOption[];
   mapping: ImportColumnMapping;
+  platformDefault?: Reservation["platform"];
 }
 
 async function parseApiResponse(res: Response) {
@@ -789,6 +788,7 @@ export default function Reservations() {
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importResultOpen, setImportResultOpen] = useState(false);
   const [importColumnMapping, setImportColumnMapping] = useState<ImportColumnMapping>({});
+  const [importPlatformDefault, setImportPlatformDefault] = useState<Reservation["platform"]>("booking");
   const [remappingImport, setRemappingImport] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -964,6 +964,7 @@ export default function Reservations() {
         const preview = previewParsed.data as ImportPreviewResult;
         setImportPreview(preview);
         setImportColumnMapping(preview.mapping ?? {});
+        setImportPlatformDefault((preview.platformDefault as Reservation["platform"]) ?? "booking");
         setImportPreviewOpen(true);
         return;
       }
@@ -988,13 +989,18 @@ export default function Reservations() {
       const res = await fetch(`${API_BASE}/api/import/preview/remap`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: importPreview.token, mapping: importColumnMapping }),
+        body: JSON.stringify({
+          token: importPreview.token,
+          mapping: importColumnMapping,
+          platformDefault: importPlatformDefault,
+        }),
       });
       const parsed = await parseApiResponse(res);
       if (!parsed.ok) throw new Error(parsed.error || "No se pudo recalcular la previsualización");
       const preview = parsed.data as ImportPreviewResult;
       setImportPreview(preview);
       setImportColumnMapping(preview.mapping ?? {});
+      setImportPlatformDefault((preview.platformDefault as Reservation["platform"]) ?? importPlatformDefault);
     } catch (err) {
       setImportResult({
         message: "Error al aplicar el mapeo de columnas.",
@@ -1351,6 +1357,18 @@ export default function Reservations() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">Puedes cambiar cómo se mapea cada columna del archivo a los campos de la reserva antes de confirmar.</p>
+              <div className="grid grid-cols-[170px_1fr] items-center gap-2">
+                <span className="text-xs text-muted-foreground">Plataforma</span>
+                <Select
+                  value={importPlatformDefault}
+                  onChange={(e) => setImportPlatformDefault(e.target.value as Reservation["platform"])}
+                  className="h-8 text-xs"
+                >
+                  <option value="booking">Booking</option>
+                  <option value="airbnb">Airbnb</option>
+                  <option value="private">Privado</option>
+                </Select>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                 {IMPORT_MAPPING_FIELDS.map((field) => (
                   <div key={field.key} className="grid grid-cols-[170px_1fr] items-center gap-2">
