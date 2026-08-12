@@ -84,13 +84,13 @@ const previewStore = new Map<string, PreviewEntry>();
 const IMPORT_FIELD_KEYWORDS: Record<ImportField, string[]> = {
   platform: ["plataforma", "platform", "canal", "source"],
   guest: ["nombre", "nombre de la persona", "huesped", "hu", "guest"],
-  checkIn: ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio"],
-  checkOut: ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion"],
+  checkIn: ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio", "arrival"],
+  checkOut: ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion", "departure"],
   nights: ["noches", "nights"],
   adults: ["adultos", "adults"],
   children: ["ninos", "niños", "children", "child"],
   babies: ["bebes", "bebés", "babies", "infants", "infant"],
-  price: ["precio", "importe total", "total", "gross", "amount", "ingresos", "importe"],
+  price: ["precio", "importe total", "total", "gross", "amount", "ingresos", "importe", "final amount", "original amount"],
   cleaning: ["limpieza", "cleaning"],
 };
 
@@ -359,8 +359,8 @@ function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: s
   if (source.includes("booking")) return "booking";
 
   const hasConfirmationCode = headerRow.some((h) => h.includes("confirmation code") || h.includes("codigo de confirmacion"));
-  const hasCheckIn = headerRow.some((h) => h.includes("check in") || h.includes("entrada") || h.includes("fecha de inicio"));
-  const hasCheckOut = headerRow.some((h) => h.includes("check out") || h.includes("salida") || h.includes("fecha de finalizacion"));
+  const hasCheckIn = headerRow.some((h) => h.includes("check in") || h.includes("entrada") || h.includes("fecha de inicio") || h.includes("arrival"));
+  const hasCheckOut = headerRow.some((h) => h.includes("check out") || h.includes("salida") || h.includes("fecha de finalizacion") || h.includes("departure"));
   if (hasConfirmationCode && hasCheckIn && hasCheckOut) return "airbnb";
 
   const looksLikeAirbnb =
@@ -452,7 +452,7 @@ async function parseWorkbookToPayload(
   uploadedFileName: string,
   mapping?: ImportColumnMapping,
   platformDefault?: Platform | null
-): Promise<{ payload: ParsedImportPayload; columns: ImportColumnOption[]; mapping: ImportColumnMapping }> {
+): Promise<{ payload: ParsedImportPayload; columns: ImportColumnOption[]; mapping: ImportColumnMapping; detectedPlatform: Platform | null }> {
   const payload: ParsedImportPayload = {
     reservations: [],
     withdrawals: [],
@@ -462,6 +462,7 @@ async function parseWorkbookToPayload(
   };
   const resolvedMapping: ImportColumnMapping = {};
   let columns: ImportColumnOption[] = [];
+  let detectedPlatform: Platform | null = platformDefault ?? null;
   const cleaningCostCache = new Map<string, number>();
 
   const resolveCleaningCost = async (nights: number, reservationDate: string) => {
@@ -492,6 +493,7 @@ async function parseWorkbookToPayload(
       columns = buildColumnOptions(headerRaw, headerRow);
     }
     const defaultPlatform = detectDefaultPlatform(sheetName, uploadedFileName, headerRow);
+    if (!detectedPlatform && defaultPlatform) detectedPlatform = defaultPlatform;
     const mappingWithDefaults: ImportColumnMapping = {
       ...getPlatformDefaultMapping(headerRow, platformDefault ?? defaultPlatform),
       ...(mapping ?? {}),
@@ -660,7 +662,7 @@ async function parseWorkbookToPayload(
     }
   }
 
-  return { payload, columns, mapping: resolvedMapping };
+  return { payload, columns, mapping: resolvedMapping, detectedPlatform };
 }
 
 async function confirmPayloadImport(payload: ParsedImportPayload) {
@@ -782,7 +784,7 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
   const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
   const parsed = await parseWorkbookToPayload(workbook, req.file.originalname ?? "");
   const payload = parsed.payload;
-  const defaultPlatform = payload.reservations[0]?.platform ?? null;
+  const defaultPlatform = parsed.detectedPlatform ?? payload.reservations[0]?.platform ?? null;
 
   const token = randomUUID();
   previewStore.set(token, {
