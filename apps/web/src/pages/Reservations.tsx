@@ -68,6 +68,38 @@ interface ImportPreviewReservation {
   source: string;
 }
 
+type ImportMappingField =
+  | "platform"
+  | "guest"
+  | "checkIn"
+  | "checkOut"
+  | "nights"
+  | "adults"
+  | "children"
+  | "babies"
+  | "price"
+  | "cleaning";
+
+type ImportColumnMapping = Partial<Record<ImportMappingField, string>>;
+
+interface ImportColumnOption {
+  key: string;
+  label: string;
+}
+
+const IMPORT_MAPPING_FIELDS: Array<{ key: ImportMappingField; label: string }> = [
+  { key: "platform", label: "Plataforma" },
+  { key: "guest", label: "Huésped" },
+  { key: "checkIn", label: "Entrada" },
+  { key: "checkOut", label: "Salida" },
+  { key: "nights", label: "Noches" },
+  { key: "adults", label: "Adultos" },
+  { key: "children", label: "Niños" },
+  { key: "babies", label: "Bebés" },
+  { key: "price", label: "Bruto" },
+  { key: "cleaning", label: "Limpieza" },
+];
+
 interface ImportPreviewResult {
   token: string;
   message: string;
@@ -77,6 +109,8 @@ interface ImportPreviewResult {
   withdrawalsSkipped: number;
   errors: string[];
   reservations: ImportPreviewReservation[];
+  columns: ImportColumnOption[];
+  mapping: ImportColumnMapping;
 }
 
 async function parseApiResponse(res: Response) {
@@ -754,6 +788,8 @@ export default function Reservations() {
   const [importPreviewOpen, setImportPreviewOpen] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [importResultOpen, setImportResultOpen] = useState(false);
+  const [importColumnMapping, setImportColumnMapping] = useState<ImportColumnMapping>({});
+  const [remappingImport, setRemappingImport] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { register, handleSubmit, reset, setValue, control, formState: { errors } } = useForm<FormData>({
@@ -925,7 +961,9 @@ export default function Reservations() {
       const previewParsed = await parseApiResponse(previewRes);
 
       if (previewParsed.ok) {
-        setImportPreview(previewParsed.data as ImportPreviewResult);
+        const preview = previewParsed.data as ImportPreviewResult;
+        setImportPreview(preview);
+        setImportColumnMapping(preview.mapping ?? {});
         setImportPreviewOpen(true);
         return;
       }
@@ -940,6 +978,35 @@ export default function Reservations() {
       setImportResultOpen(true);
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleApplyImportMapping = async () => {
+    if (!importPreview) return;
+    setRemappingImport(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/import/preview/remap`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: importPreview.token, mapping: importColumnMapping }),
+      });
+      const parsed = await parseApiResponse(res);
+      if (!parsed.ok) throw new Error(parsed.error || "No se pudo recalcular la previsualización");
+      const preview = parsed.data as ImportPreviewResult;
+      setImportPreview(preview);
+      setImportColumnMapping(preview.mapping ?? {});
+    } catch (err) {
+      setImportResult({
+        message: "Error al aplicar el mapeo de columnas.",
+        reservationsImported: 0,
+        reservationsSkipped: 0,
+        withdrawalsImported: 0,
+        withdrawalsSkipped: 0,
+        errors: [String(err)],
+      });
+      setImportResultOpen(true);
+    } finally {
+      setRemappingImport(false);
     }
   };
 
@@ -1276,11 +1343,43 @@ export default function Reservations() {
               </div>
             </div>
 
+            <div className="space-y-3 rounded-lg border border-border/60 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold">Mapeo de columnas del archivo</p>
+                <Button type="button" variant="outline" onClick={handleApplyImportMapping} disabled={remappingImport || confirmingImport}>
+                  {remappingImport ? "Aplicando..." : "Aplicar mapeo"}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Puedes cambiar cómo se mapea cada columna del archivo a los campos de la reserva antes de confirmar.</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {IMPORT_MAPPING_FIELDS.map((field) => (
+                  <div key={field.key} className="grid grid-cols-[170px_1fr] items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{field.label}</span>
+                    <Select
+                      value={importColumnMapping[field.key] ?? ""}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setImportColumnMapping((prev) => ({
+                          ...prev,
+                          [field.key]: value || undefined,
+                        }));
+                      }}
+                      className="h-8 text-xs"
+                    >
+                      <option value="">(sin asignar)</option>
+                      {importPreview.columns.map((column) => (
+                        <option key={`${field.key}-${column.key}`} value={column.key}>{column.label}</option>
+                      ))}
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            </div>
+
             <div className="max-h-80 overflow-auto rounded-lg border border-border/60">
               <Table>
                 <TableHeader className="bg-muted/30 sticky top-0 z-10">
                   <TableRow>
-                    <TableHead>Origen</TableHead>
                     <TableHead>Plataforma</TableHead>
                     <TableHead>Huésped</TableHead>
                     <TableHead className="text-right">A/N/B</TableHead>
@@ -1297,14 +1396,13 @@ export default function Reservations() {
                 <TableBody>
                   {importPreview.reservations.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={12} className="text-center text-sm text-muted-foreground py-6">
+                      <TableCell colSpan={11} className="text-center text-sm text-muted-foreground py-6">
                         No hay reservas válidas para importar.
                       </TableCell>
                     </TableRow>
                   ) : (
                     importPreview.reservations.map((reservation, index) => (
                       <TableRow key={`${reservation.source}-${index}`}>
-                        <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{reservation.source}</TableCell>
                         <TableCell>
                           <Badge variant={reservation.platform as any} className={reservation.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
                             {platformLabel(reservation.platform)}

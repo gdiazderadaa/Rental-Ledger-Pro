@@ -18,6 +18,25 @@ const IMPORT_VAT_RATE = 0.24;
 
 type Platform = "booking" | "airbnb" | "private" | "own";
 
+type ImportField =
+  | "platform"
+  | "guest"
+  | "checkIn"
+  | "checkOut"
+  | "nights"
+  | "adults"
+  | "children"
+  | "babies"
+  | "price"
+  | "cleaning";
+
+type ImportColumnMapping = Partial<Record<ImportField, string>>;
+
+interface ImportColumnOption {
+  key: string;
+  label: string;
+}
+
 interface ParsedReservation {
   platform: Platform;
   guestName: string;
@@ -55,9 +74,59 @@ interface ParsedImportPayload {
 interface PreviewEntry {
   createdAt: number;
   payload: ParsedImportPayload;
+  fileBuffer: Buffer;
+  fileName: string;
+  columns: ImportColumnOption[];
+  mapping: ImportColumnMapping;
 }
 
 const previewStore = new Map<string, PreviewEntry>();
+
+const IMPORT_FIELD_KEYWORDS: Record<ImportField, string[]> = {
+  platform: ["plataforma", "platform", "canal", "source"],
+  guest: ["nombre", "nombre de la persona", "huesped", "hu", "guest"],
+  checkIn: ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio"],
+  checkOut: ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion"],
+  nights: ["noches", "nights"],
+  adults: ["adultos", "adults"],
+  children: ["ninos", "niños", "children", "child"],
+  babies: ["bebes", "bebés", "babies", "infants", "infant"],
+  price: ["precio", "importe total", "total", "gross", "amount", "ingresos", "importe"],
+  cleaning: ["limpieza", "cleaning"],
+};
+
+function buildColumnOptions(headerRaw: unknown[], headerNormalized: string[]): ImportColumnOption[] {
+  const options: ImportColumnOption[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < headerNormalized.length; i++) {
+    const key = headerNormalized[i];
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const label = normalizeImportedText(headerRaw[i] ?? key) || key;
+    options.push({ key, label });
+  }
+
+  return options;
+}
+
+function resolveColumnIndex(
+  field: ImportField,
+  headerRow: string[],
+  mapping?: ImportColumnMapping
+): { index: number; mappedKey: string | null } {
+  const mappedKey = mapping?.[field]?.trim() ?? "";
+  if (mappedKey) {
+    const mappedIdx = headerRow.findIndex((h) => h === mappedKey);
+    if (mappedIdx >= 0) {
+      return { index: mappedIdx, mappedKey };
+    }
+  }
+
+  const index = findHeaderIndex(headerRow, IMPORT_FIELD_KEYWORDS[field]);
+  const autoKey = index >= 0 ? headerRow[index] : null;
+  return { index, mappedKey: autoKey };
+}
 
 function excelDateToISO(serial: number): string {
   const utcDays = serial - 25569;
@@ -199,54 +268,12 @@ function parseReservationDatesWithNights(
     }
   }
 
-  return null;
-}
-
-function findRowDatePairMatchingNights(
-  row: (string | number | null)[],
-  importedNights: number
-): { checkIn: string; checkOut: string; warning: string } | null {
-  const dateCandidatesDmy: string[] = [];
-  const dateCandidatesMdy: string[] = [];
-
-  for (const cell of row) {
-    const dmy = parseDateValue(cell, "dmy");
-    if (dmy) dateCandidatesDmy.push(dmy);
-    const mdy = parseDateValue(cell, "mdy");
-    if (mdy) dateCandidatesMdy.push(mdy);
-  }
-
-  const isReasonableReservationDate = (isoDate: string) => {
-    const year = Number(isoDate.slice(0, 4));
-    return Number.isFinite(year) && year >= 2000 && year <= 2100;
+  return {
+    checkIn: checkInDmy,
+    checkOut: checkOutDmy,
+    nights: importedNights,
+    warning: `las fechas no coinciden con ${importedNights} noches del archivo`,
   };
-
-  const tryCandidates = (candidates: string[], orderLabel: "dd/mm/yyyy" | "mm/dd/yyyy") => {
-    for (let i = 0; i < candidates.length; i++) {
-      for (let j = 0; j < candidates.length; j++) {
-        if (i === j) continue;
-        const checkIn = candidates[i];
-        const checkOut = candidates[j];
-        if (!isReasonableReservationDate(checkIn) || !isReasonableReservationDate(checkOut)) continue;
-        if (checkOut <= checkIn) continue;
-        const diff = nightsBetween(checkIn, checkOut);
-        if (diff === importedNights) {
-          return {
-            checkIn,
-            checkOut,
-            warning: `fechas inferidas por validación de noches (${orderLabel})`,
-          };
-        }
-      }
-    }
-    return null;
-  };
-
-  return (
-    tryCandidates(dateCandidatesDmy, "dd/mm/yyyy") ||
-    tryCandidates(dateCandidatesMdy, "mm/dd/yyyy") ||
-    null
-  );
 }
 
 function parseAmountValue(value: unknown): number | null {
@@ -380,7 +407,11 @@ async function autoCreateCleaning(reservationId: number, checkOut: string, night
   });
 }
 
-function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: string): ParsedImportPayload {
+function parseWorkbookToPayload(
+  workbook: XLSX.WorkBook,
+  uploadedFileName: string,
+  mapping?: ImportColumnMapping
+): { payload: ParsedImportPayload; columns: ImportColumnOption[]; mapping: ImportColumnMapping } {
   const payload: ParsedImportPayload = {
     reservations: [],
     withdrawals: [],
@@ -388,6 +419,8 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
     withdrawalsSkipped: 0,
     errors: [],
   };
+  const resolvedMapping: ImportColumnMapping = {};
+  let columns: ImportColumnOption[] = [];
 
   const reservationSheets = workbook.SheetNames.filter(
     (n) => !n.toLowerCase().includes("limpieza") && !n.toLowerCase().includes("totales")
@@ -402,21 +435,46 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
 
     if (rows.length < 2) continue;
 
+    const headerRaw = rows[0];
     const headerRow = rows[0].map((h) => normalizeHeader(h));
+    if (columns.length === 0) {
+      columns = buildColumnOptions(headerRaw, headerRow);
+    }
     const defaultPlatform = detectDefaultPlatform(sheetName, uploadedFileName, headerRow);
 
+    const platformCol = resolveColumnIndex("platform", headerRow, mapping);
+    const guestCol = resolveColumnIndex("guest", headerRow, mapping);
+    const checkInCol = resolveColumnIndex("checkIn", headerRow, mapping);
+    const checkOutCol = resolveColumnIndex("checkOut", headerRow, mapping);
+    const nightsCol = resolveColumnIndex("nights", headerRow, mapping);
+    const adultsCol = resolveColumnIndex("adults", headerRow, mapping);
+    const childrenCol = resolveColumnIndex("children", headerRow, mapping);
+    const babiesCol = resolveColumnIndex("babies", headerRow, mapping);
+    const priceCol = resolveColumnIndex("price", headerRow, mapping);
+    const cleaningCol = resolveColumnIndex("cleaning", headerRow, mapping);
+
+    if (platformCol.mappedKey && !resolvedMapping.platform) resolvedMapping.platform = platformCol.mappedKey;
+    if (guestCol.mappedKey && !resolvedMapping.guest) resolvedMapping.guest = guestCol.mappedKey;
+    if (checkInCol.mappedKey && !resolvedMapping.checkIn) resolvedMapping.checkIn = checkInCol.mappedKey;
+    if (checkOutCol.mappedKey && !resolvedMapping.checkOut) resolvedMapping.checkOut = checkOutCol.mappedKey;
+    if (nightsCol.mappedKey && !resolvedMapping.nights) resolvedMapping.nights = nightsCol.mappedKey;
+    if (adultsCol.mappedKey && !resolvedMapping.adults) resolvedMapping.adults = adultsCol.mappedKey;
+    if (childrenCol.mappedKey && !resolvedMapping.children) resolvedMapping.children = childrenCol.mappedKey;
+    if (babiesCol.mappedKey && !resolvedMapping.babies) resolvedMapping.babies = babiesCol.mappedKey;
+    if (priceCol.mappedKey && !resolvedMapping.price) resolvedMapping.price = priceCol.mappedKey;
+    if (cleaningCol.mappedKey && !resolvedMapping.cleaning) resolvedMapping.cleaning = cleaningCol.mappedKey;
+
     const colIdx = {
-      platform: findHeaderIndex(headerRow, ["plataforma", "platform", "canal", "source"]),
-      guest: findHeaderIndex(headerRow, ["nombre", "nombre de la persona", "huesped", "hu", "guest"]),
-      checkIn: findHeaderIndex(headerRow, ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio"]),
-      checkOut: findHeaderIndex(headerRow, ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion"]),
-      nights: findHeaderIndex(headerRow, ["noches", "nights"]),
-      adults: findHeaderIndex(headerRow, ["adultos", "adults"]),
-      children: findHeaderIndex(headerRow, ["ninos", "niños", "children", "child"]),
-      babies: findHeaderIndex(headerRow, ["bebes", "bebés", "babies", "infants", "infant"]),
-      price: findHeaderIndex(headerRow, ["precio", "importe total", "total", "gross", "amount", "ingresos", "importe"]),
-      net: findHeaderIndex(headerRow, ["neto", "payout", "earnings", "cobro", "ganancia", "ingresos"]),
-      cleaning: findHeaderIndex(headerRow, ["limpieza", "cleaning"]),
+      platform: platformCol.index,
+      guest: guestCol.index,
+      checkIn: checkInCol.index,
+      checkOut: checkOutCol.index,
+      nights: nightsCol.index,
+      adults: adultsCol.index,
+      children: childrenCol.index,
+      babies: babiesCol.index,
+      price: priceCol.index,
+      cleaning: cleaningCol.index,
     };
 
     if (colIdx.guest === -1 || colIdx.checkIn === -1 || colIdx.checkOut === -1) {
@@ -448,24 +506,16 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
         parsedNights,
         platform
       );
-      const importedNights = parsedNights != null && parsedNights > 0 ? Math.round(parsedNights) : null;
-      const rowDateFallback =
-        !reservationDates && importedNights != null
-          ? findRowDatePairMatchingNights(row, importedNights)
-          : null;
-
-      if (!reservationDates && !rowDateFallback) {
-        payload.errors.push(
-          `Fila ${i + 1} (${sheetName}): las fechas no coinciden con las ${importedNights ?? "?"} noches del archivo`
-        );
+      if (!reservationDates) {
+        payload.errors.push(`Fila ${i + 1} (${sheetName}): fechas inválidas en columnas de entrada/salida`);
         payload.reservationsSkipped++;
         continue;
       }
 
-      const checkIn = reservationDates?.checkIn ?? rowDateFallback!.checkIn;
-      const checkOut = reservationDates?.checkOut ?? rowDateFallback!.checkOut;
-      const nights = reservationDates?.nights ?? importedNights!;
-      const dateWarning = reservationDates?.warning ?? rowDateFallback?.warning;
+      const checkIn = reservationDates.checkIn;
+      const checkOut = reservationDates.checkOut;
+      const nights = reservationDates.nights;
+      const dateWarning = reservationDates.warning;
       if (dateWarning) {
         payload.errors.push(`Fila ${i + 1} (${sheetName}): ${dateWarning}`);
       }
@@ -553,7 +603,7 @@ function parseWorkbookToPayload(workbook: XLSX.WorkBook, uploadedFileName: strin
     }
   }
 
-  return payload;
+  return { payload, columns, mapping: resolvedMapping };
 }
 
 async function confirmPayloadImport(payload: ParsedImportPayload) {
@@ -673,12 +723,17 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
 
   cleanupPreviewStore();
   const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-  const payload = parseWorkbookToPayload(workbook, req.file.originalname ?? "");
+  const parsed = parseWorkbookToPayload(workbook, req.file.originalname ?? "");
+  const payload = parsed.payload;
 
   const token = randomUUID();
   previewStore.set(token, {
     createdAt: Date.now(),
     payload,
+    fileBuffer: Buffer.from(req.file.buffer),
+    fileName: req.file.originalname ?? "",
+    columns: parsed.columns,
+    mapping: parsed.mapping,
   });
 
   res.json({
@@ -691,6 +746,69 @@ router.post("/import/preview", upload.single("file"), async (req, res) => {
     withdrawalsSkipped: payload.withdrawalsSkipped,
     errors: payload.errors,
     reservations: payload.reservations,
+    columns: parsed.columns,
+    mapping: parsed.mapping,
+  });
+});
+
+router.post("/import/preview/remap", async (req, res) => {
+  cleanupPreviewStore();
+  const token = String(req.body?.token ?? "");
+  if (!token) {
+    res.status(400).json({ error: "Token de importación no proporcionado" });
+    return;
+  }
+
+  const entry = previewStore.get(token);
+  if (!entry) {
+    res.status(404).json({ error: "Previsualización expirada o inexistente. Vuelve a cargar el archivo." });
+    return;
+  }
+
+  const rawMapping = req.body?.mapping;
+  const mapping: ImportColumnMapping = {};
+  if (rawMapping && typeof rawMapping === "object") {
+    for (const [key, value] of Object.entries(rawMapping)) {
+      if (typeof value !== "string") continue;
+      const normalizedKey = normalizeHeader(value);
+      if (!normalizedKey) continue;
+      if (
+        key === "platform" ||
+        key === "guest" ||
+        key === "checkIn" ||
+        key === "checkOut" ||
+        key === "nights" ||
+        key === "adults" ||
+        key === "children" ||
+        key === "babies" ||
+        key === "price" ||
+        key === "cleaning"
+      ) {
+        mapping[key] = normalizedKey;
+      }
+    }
+  }
+
+  const workbook = XLSX.read(entry.fileBuffer, { type: "buffer" });
+  const parsed = parseWorkbookToPayload(workbook, entry.fileName, mapping);
+  entry.payload = parsed.payload;
+  entry.columns = parsed.columns;
+  entry.mapping = parsed.mapping;
+  entry.createdAt = Date.now();
+  previewStore.set(token, entry);
+
+  res.json({
+    success: true,
+    token,
+    message: `Se han procesado ${parsed.payload.reservations.length} reservas para revisión antes de importar.`,
+    reservationsToImport: parsed.payload.reservations.length,
+    withdrawalsToImport: parsed.payload.withdrawals.length,
+    reservationsSkipped: parsed.payload.reservationsSkipped,
+    withdrawalsSkipped: parsed.payload.withdrawalsSkipped,
+    errors: parsed.payload.errors,
+    reservations: parsed.payload.reservations,
+    columns: parsed.columns,
+    mapping: parsed.mapping,
   });
 });
 
@@ -720,7 +838,7 @@ router.post("/import/excel", upload.single("file"), async (req, res) => {
   }
 
   const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-  const payload = parseWorkbookToPayload(workbook, req.file.originalname ?? "");
+  const payload = parseWorkbookToPayload(workbook, req.file.originalname ?? "").payload;
   const result = await confirmPayloadImport(payload);
   res.json(result);
 });
