@@ -322,7 +322,7 @@ export default function Cleanings() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
         <div>
           <h1 className="text-3xl font-display font-extrabold text-foreground">Limpiezas</h1>
-          <p className="text-muted-foreground mt-1">Registro de limpiezas y retiradas del bote</p>
+          <p className="text-muted-foreground mt-1">Registro de limpiezas y cobros</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Select value={year.toString()} onChange={(e) => setYear(parseInt(e.target.value))} className="w-28">
@@ -340,7 +340,7 @@ export default function Cleanings() {
         <Card className="bg-gradient-to-br from-orange-500 to-amber-500 text-white border-0 shadow-lg shadow-orange-500/20 sm:col-span-1">
           <CardContent className="p-6 flex items-center justify-between">
             <div>
-              <p className="text-white/80 text-sm font-medium mb-1">Bote acumulado</p>
+              <p className="text-white/80 text-sm font-medium mb-1">Total año</p>
               <h2 className="text-3xl font-extrabold">{formatCurrency(totalCleaningPot)}</h2>
               <p className="text-white/70 text-xs mt-1">{cleanings?.length ?? 0} limpiezas</p>
             </div>
@@ -351,9 +351,9 @@ export default function Cleanings() {
         <Card className="hover:shadow-md transition-shadow">
           <CardContent className="p-6 flex items-center justify-between">
             <div>
-              <p className="text-muted-foreground text-sm font-medium mb-1">Total retirado</p>
+              <p className="text-muted-foreground text-sm font-medium mb-1">Total cobrado</p>
               <h2 className="text-3xl font-bold text-blue-600">{formatCurrency(totalWithdrawn)}</h2>
-              <p className="text-muted-foreground text-xs mt-1">{withdrawals.length} retiradas</p>
+              <p className="text-muted-foreground text-xs mt-1">{withdrawals.length} cobros</p>
             </div>
             <div className="h-12 w-12 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center"><ArrowDownLeft size={24} /></div>
           </CardContent>
@@ -362,14 +362,14 @@ export default function Cleanings() {
         <Card className={`border-0 shadow-lg ${pendingBote > 0 ? "bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-emerald-500/20" : "bg-muted"}`}>
           <CardContent className="p-6 flex items-center justify-between">
             <div>
-              <p className={`text-sm font-medium mb-1 ${pendingBote > 0 ? "text-white/80" : "text-muted-foreground"}`}>Disponible para retirar</p>
+              <p className={`text-sm font-medium mb-1 ${pendingBote > 0 ? "text-white/80" : "text-muted-foreground"}`}>Pendiente de cobro</p>
               <div className="mb-3">
                 <Select
                   value={cleanerFilter}
                   onChange={(e) => setCleanerFilter(e.target.value)}
                   className="h-8 text-xs w-48 bg-white text-slate-900 border-white/70"
                 >
-                  <option value={ALL_CLEANERS_VALUE}>Todos los cleaners</option>
+                  <option value={ALL_CLEANERS_VALUE}>Todos los limpiadores</option>
                   {cleanerOptions.map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
@@ -386,7 +386,7 @@ export default function Cleanings() {
               className={`gap-2 ${pendingBote > 0 ? "bg-white/20 hover:bg-white/30 text-white border-0" : ""}`}
               variant={pendingBote > 0 ? "outline" : "secondary"}
             >
-              <ArrowDownLeft size={16} /> Retirar
+              <ArrowDownLeft size={16} /> Cobrar
             </Button>
           </CardContent>
         </Card>
@@ -460,24 +460,24 @@ export default function Cleanings() {
           <CardHeader className="pb-3 border-b flex flex-row items-center justify-between">
             <CardTitle className="flex items-center gap-2 text-lg">
               <ArrowDownLeft size={18} className="text-blue-500" />
-              Retiradas del bote
+              Cobros
             </CardTitle>
-            <Button size="sm" onClick={openWithdrawal} className="gap-1.5 h-8"><Plus size={15} /><span className="hidden sm:inline">Nueva Retirada</span></Button>
+            <Button size="sm" onClick={openWithdrawal} className="gap-1.5 h-8"><Plus size={15} /><span className="hidden sm:inline">Nuevo Cobro</span></Button>
           </CardHeader>
           <CardContent className="p-0">
             {withdrawalsLoading ? (
               <div className="p-8 text-center text-muted-foreground text-sm">Cargando...</div>
             ) : withdrawals.length === 0 ? (
               <div className="p-10 text-center text-muted-foreground text-sm">
-                <p className="mb-3">Aún no hay retiradas registradas.</p>
-                <Button variant="outline" size="sm" onClick={openWithdrawal} className="gap-2"><ArrowDownLeft size={15} /> Registrar primera retirada</Button>
+                <p className="mb-3">Aún no hay cobros registrados.</p>
+                <Button variant="outline" size="sm" onClick={openWithdrawal} className="gap-2"><ArrowDownLeft size={15} /> Registrar primer cobro</Button>
               </div>
             ) : (
               <Table>
                 <TableHeader className="bg-muted/30">
                   <TableRow>
                     <TableHead>Fecha</TableHead>
-                    <TableHead>Retirado por</TableHead>
+                    <TableHead>Cobrado por</TableHead>
                     <TableHead>Notas</TableHead>
                     <TableHead className="text-right font-bold">Importe</TableHead>
                     <TableHead className="text-right">Acciones</TableHead>
@@ -502,7 +502,7 @@ export default function Cleanings() {
             )}
             {withdrawals.length > 0 && (
               <div className="border-t px-4 py-2 text-right text-sm text-muted-foreground">
-                Total retirado: <strong className="text-blue-600">{formatCurrency(totalWithdrawn)}</strong>
+                Total cobrado: <strong className="text-blue-600">{formatCurrency(totalWithdrawn)}</strong>
               </div>
             )}
           </CardContent>
