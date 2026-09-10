@@ -134,6 +134,7 @@ export default function Summary() {
     name: months[m.month - 1],
     booking: m.byPlatform?.booking || 0,
     airbnb: m.byPlatform?.airbnb || 0,
+    vrbo: m.byPlatform?.vrbo || 0,
     private: m.byPlatform?.private || 0,
     recurringExpenses: getExpenseForMonth(m.month),
     oneOffExpenses: getOneOffForMonth(m.month),
@@ -351,6 +352,7 @@ export default function Summary() {
                       />
                       <Bar dataKey="booking" stackId="net" fill="#0071c2" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="airbnb" stackId="net" fill="#ff385c" radius={[0, 0, 0, 0]} />
+                      <Bar dataKey="vrbo" stackId="net" fill="#ff7a00" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
                       <Line type="monotone" dataKey="recurringExpenses" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />
                       <Line type="monotone" dataKey="oneOffExpenses" stroke="#d946ef" strokeWidth={2} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
@@ -368,9 +370,9 @@ export default function Summary() {
               <CardContent>
                 <div className="space-y-5 mt-1">
                   {Object.entries(summary.byPlatform).map(([platform, stats]) => {
-                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", private: "text-emerald-600", own: "text-purple-600" };
-                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", private: "bg-emerald-100", own: "bg-purple-100" };
-                    const labels: Record<string, string> = { booking: "Booking", airbnb: "Airbnb", private: "Privado", own: "Visita Propia" };
+                    const colors: Record<string, string> = { booking: "text-booking", airbnb: "text-airbnb", vrbo: "text-vrbo", private: "text-emerald-600", own: "text-purple-600" };
+                    const bgs: Record<string, string> = { booking: "bg-booking/10", airbnb: "bg-airbnb/10", vrbo: "bg-vrbo/10", private: "bg-emerald-100", own: "bg-purple-100" };
+                    const labels: Record<string, string> = { booking: "Booking", airbnb: "Airbnb", vrbo: "Vrbo", private: "Privado", own: "Visita Propia" };
                     const pct = summary.totalNet > 0 ? (stats.net / summary.totalNet * 100) : 0;
                     const totalCount = Object.values(summary.byPlatform).reduce((s, p) => s + p.count, 0);
                     const pctCount = totalCount > 0 ? (stats.count / totalCount * 100) : 0;
@@ -403,7 +405,7 @@ export default function Summary() {
                           {summary.totalNet > 0 && (
                             <div className="flex items-center gap-2 mt-2">
                               <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
-                                <div className={cn("h-full rounded-full", platform === "booking" ? "bg-booking" : platform === "airbnb" ? "bg-airbnb" : platform === "own" ? "bg-purple-500" : "bg-emerald-500")} style={{ width: `${pct}%` }} />
+                                <div className={cn("h-full rounded-full", platform === "booking" ? "bg-booking" : platform === "airbnb" ? "bg-airbnb" : platform === "vrbo" ? "bg-vrbo" : platform === "own" ? "bg-purple-500" : "bg-emerald-500")} style={{ width: `${pct}%` }} />
                               </div>
                               <span className="text-xs text-muted-foreground font-medium w-10 text-right">{pct.toFixed(1)}%</span>
                             </div>

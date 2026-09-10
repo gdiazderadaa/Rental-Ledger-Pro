@@ -26,7 +26,7 @@ export const reservationsTable = pgTable("reservations", {
 });
 
 export const insertReservationSchema = z.object({
-  platform: z.enum(["booking", "airbnb", "private", "own"]),
+  platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
   guestName: z.string().min(1),
   checkIn: z.string(),
   checkOut: z.string(),

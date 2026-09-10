@@ -14,7 +14,7 @@ const DEFAULT_CLEANER_NAME = "Nevi";
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
 const IMPORT_VAT_RATE = 0.24;
 
-type Platform = "booking" | "airbnb" | "private" | "own";
+type Platform = "booking" | "airbnb" | "vrbo" | "private" | "own";
 
 type ImportField =
   | "platform"
@@ -164,10 +164,11 @@ function excelDateToISO(serial: number): string {
   return `${y}-${m}-${d}`;
 }
 
-function normalizePlatform(raw: string): "booking" | "airbnb" | "private" | null {
+function normalizePlatform(raw: string): "booking" | "airbnb" | "vrbo" | "private" | null {
   const s = (raw || "").toLowerCase().trim();
-  if (s === "booking") return "booking";
-  if (s === "airbnb") return "airbnb";
+  if (s === "booking" || s.includes("booking")) return "booking";
+  if (s === "airbnb" || s.includes("airbnb")) return "airbnb";
+  if (s === "vrbo" || s.includes("vrbo")) return "vrbo";
   if (s === "privado" || s === "private") return "private";
   return null;
 }
@@ -357,6 +358,7 @@ function detectDefaultPlatform(sheetName: string, fileName: string, headerRow: s
   const source = `${sheetName} ${fileName}`.toLowerCase();
   if (source.includes("airbnb")) return "airbnb";
   if (source.includes("booking")) return "booking";
+  if (source.includes("vrbo")) return "vrbo";
 
   const hasConfirmationCode = headerRow.some((h) => h.includes("confirmation code") || h.includes("codigo de confirmacion"));
   const hasCheckIn = headerRow.some((h) => h.includes("check in") || h.includes("entrada") || h.includes("fecha de inicio") || h.includes("arrival"));
@@ -588,7 +590,7 @@ async function parseWorkbookToPayload(
       }
       const effectivePlatform: Platform = (platform === "private" && grossAmount === 0) ? "own" : platform;
 
-      const platformFee = (effectivePlatform === "booking" || effectivePlatform === "airbnb")
+      const platformFee = (effectivePlatform === "booking" || effectivePlatform === "airbnb" || effectivePlatform === "vrbo")
         ? Number((grossAmount * IMPORT_VAT_RATE).toFixed(2))
         : 0;
       const netAmount = Number((grossAmount - platformFee).toFixed(2));
@@ -853,7 +855,7 @@ router.post("/import/preview/remap", async (req, res) => {
 
   const rawPlatformDefault = req.body?.platformDefault;
   let platformDefault: Platform | null = entry.platformDefault;
-  if (rawPlatformDefault === "booking" || rawPlatformDefault === "airbnb" || rawPlatformDefault === "private" || rawPlatformDefault === "own") {
+  if (rawPlatformDefault === "booking" || rawPlatformDefault === "airbnb" || rawPlatformDefault === "vrbo" || rawPlatformDefault === "private" || rawPlatformDefault === "own") {
     platformDefault = rawPlatformDefault;
   }
 

@@ -97,7 +97,7 @@ export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDi
 }
 
 // --- BADGE ---
-export function Badge({ className, variant = "default", ...props }: React.HTMLAttributes<HTMLDivElement> & { variant?: "default" | "secondary" | "destructive" | "outline" | "success" | "booking" | "airbnb" | "private" }) {
+export function Badge({ className, variant = "default", ...props }: React.HTMLAttributes<HTMLDivElement> & { variant?: "default" | "secondary" | "destructive" | "outline" | "success" | "booking" | "airbnb" | "vrbo" | "private" }) {
   const variants = {
     default: "border-transparent bg-primary text-primary-foreground",
     secondary: "border-transparent bg-secondary text-secondary-foreground",
@@ -106,6 +106,7 @@ export function Badge({ className, variant = "default", ...props }: React.HTMLAt
     success: "border-transparent bg-emerald-100 text-emerald-800",
     booking: "border-transparent bg-booking/10 text-booking",
     airbnb: "border-transparent bg-airbnb/10 text-airbnb",
+    vrbo: "border-transparent bg-vrbo/10 text-vrbo",
     private: "border-transparent bg-private/10 text-private",
   };
   return (

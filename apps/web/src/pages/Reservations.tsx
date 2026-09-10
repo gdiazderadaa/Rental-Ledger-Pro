@@ -22,7 +22,7 @@ const CLEANING_COST_SHORT = 55;
 const CLEANING_COST_LONG = 75;
 
 const formSchema = z.object({
-  platform: z.enum(["booking", "airbnb", "private", "own"]),
+  platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
   guestName: z.string().min(1, "Nombre es requerido"),
   checkIn: z.string().min(1, "Fecha de entrada requerida"),
   checkOut: z.string().min(1, "Fecha de salida requerida"),
@@ -334,6 +334,7 @@ function ReservationCalendar({
   const platformBarColorClass = (platform: Reservation["platform"]) => {
     if (platform === "booking") return "bg-booking";
     if (platform === "airbnb") return "bg-airbnb";
+    if (platform === "vrbo") return "bg-vrbo";
     if (platform === "private") return "bg-private";
     return "bg-purple-500";
   };
@@ -341,6 +342,7 @@ function ReservationCalendar({
   const platformLegendLabel = (platform: Reservation["platform"]) => {
     if (platform === "booking") return "Booking";
     if (platform === "airbnb") return "Airbnb";
+    if (platform === "vrbo") return "Vrbo";
     if (platform === "private") return "Privado";
     return "Visita Propia";
   };
@@ -383,7 +385,7 @@ function ReservationCalendar({
     <div className="space-y-6">
       <Card className="shadow-sm border-border/60">
         <CardContent className="p-4 flex flex-wrap items-center gap-4 text-xs">
-          {(["booking", "airbnb", "private", "own"] as const).map((platform) => (
+          {(["booking", "airbnb", "vrbo", "private", "own"] as const).map((platform) => (
             <div key={platform} className="inline-flex items-center gap-2">
               <span className={`inline-block h-2.5 w-2.5 rounded-full ${platformBarColorClass(platform)}`} />
               <span className="text-muted-foreground">{platformLegendLabel(platform)}</span>
@@ -708,7 +710,7 @@ function ReservationTasks({
   );
 }
 
-const PLATFORM_ORDER: Reservation["platform"][] = ["booking", "airbnb", "private", "own"];
+const PLATFORM_ORDER: Reservation["platform"][] = ["booking", "airbnb", "vrbo", "private", "own"];
 
 function ReservationListWidgets({
   reservations,
@@ -828,7 +830,7 @@ export default function Reservations() {
 
   useEffect(() => {
     const gross = Number(watchedGross) || 0;
-    if (watchedPlatform === "booking" || watchedPlatform === "airbnb") {
+    if (watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo") {
       setValue("platformFee", parseFloat((gross * VAT_RATE).toFixed(2)));
     } else {
       setValue("platformFee", 0);
@@ -1205,6 +1207,7 @@ export default function Reservations() {
               <Select {...register("platform")}>
                 <option value="booking">Booking</option>
                 <option value="airbnb">Airbnb</option>
+                <option value="vrbo">Vrbo</option>
                 <option value="private">Privado</option>
                 <option value="own">Visita Propia</option>
               </Select>
@@ -1276,7 +1279,7 @@ export default function Reservations() {
                 <div className="space-y-2">
                   <Label>
                     IVA (24%) (€)
-                    {(watchedPlatform === "booking" || watchedPlatform === "airbnb") && (
+                    {(watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo") && (
                       <span className="ml-2 text-xs text-muted-foreground font-normal">auto-calculado</span>
                     )}
                     {watchedPlatform === "private" && (
@@ -1287,7 +1290,7 @@ export default function Reservations() {
                     type="number"
                     step="0.01"
                     {...register("platformFee")}
-                    readOnly={watchedPlatform === "booking" || watchedPlatform === "airbnb"}
+                    readOnly={watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo"}
                     className={watchedPlatform !== "private" ? "bg-muted/50 text-muted-foreground" : ""}
                   />
                 </div>
@@ -1366,6 +1369,7 @@ export default function Reservations() {
                 >
                   <option value="booking">Booking</option>
                   <option value="airbnb">Airbnb</option>
+                  <option value="vrbo">Vrbo</option>
                   <option value="private">Privado</option>
                 </Select>
               </div>

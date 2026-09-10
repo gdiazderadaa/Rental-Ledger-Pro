@@ -4,7 +4,7 @@ import { useQuery, useMutation, type UseQueryOptions, type UseMutationOptions } 
 
 export interface Reservation {
   id: number;
-  platform: "booking" | "airbnb" | "private" | "own";
+  platform: "booking" | "airbnb" | "vrbo" | "private" | "own";
   guestName: string;
   checkIn: string;
   checkOut: string;
@@ -27,7 +27,7 @@ export interface Reservation {
 }
 
 export interface CreateReservationInput {
-  platform: "booking" | "airbnb" | "private" | "own";
+  platform: "booking" | "airbnb" | "vrbo" | "private" | "own";
   guestName: string;
   checkIn: string;
   checkOut: string;
