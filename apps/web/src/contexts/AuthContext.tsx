@@ -7,23 +7,33 @@ interface AuthContextType {
   login: (username: string, password: string) => void;
   logout: () => void;
   showLogin: boolean;
-  setShowLogin: (show: boolean) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const CREDENTIALS_KEY = "auth_credentials";
 
+let globalShowLogin = true;
+const showLoginListeners = new Set<() => void>();
+
+function notifyShowLoginChange() {
+  showLoginListeners.forEach(listener => listener());
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [credentials, setCredentials] = useState<{ username: string; password: string } | null>(null);
-  const showLoginRef = useRef(true);
-  const [, forceUpdate] = useState({});
+  const [showLogin, setShowLogin] = useState(globalShowLogin);
   const isInitialized = useRef(false);
 
-  const setShowLogin = (show: boolean) => {
-    showLoginRef.current = show;
-    forceUpdate({});
-  };
+  useEffect(() => {
+    const listener = () => {
+      setShowLogin(globalShowLogin);
+    };
+    showLoginListeners.add(listener);
+    return () => {
+      showLoginListeners.delete(listener);
+    };
+  }, []);
 
   useEffect(() => {
     if (isInitialized.current) return;
@@ -38,22 +48,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.log("AuthProvider: Found stored credentials");
         setCredentials(creds);
         setAuthCredentials(creds);
-        showLoginRef.current = false;
+        globalShowLogin = false;
+        notifyShowLoginChange();
       } catch (e) {
         console.error("Error parsing stored credentials", e);
         localStorage.removeItem(CREDENTIALS_KEY);
         console.log("AuthProvider: No valid credentials, showing login");
-        showLoginRef.current = true;
+        globalShowLogin = true;
+        notifyShowLoginChange();
       }
     } else {
       console.log("AuthProvider: No stored credentials, showing login");
-      showLoginRef.current = true;
+      globalShowLogin = true;
+      notifyShowLoginChange();
     }
 
     setOnAuthRequired(() => {
       console.log("AuthProvider: Auth required callback triggered");
-      showLoginRef.current = true;
-      forceUpdate({});
+      globalShowLogin = true;
+      notifyShowLoginChange();
     });
   }, []);
 
@@ -62,16 +75,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCredentials(creds);
     setAuthCredentials(creds);
     localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(creds));
-    showLoginRef.current = false;
-    forceUpdate({});
+    globalShowLogin = false;
+    notifyShowLoginChange();
   };
 
   const logout = () => {
     setCredentials(null);
     setAuthCredentials(null);
     localStorage.removeItem(CREDENTIALS_KEY);
-    showLoginRef.current = true;
-    forceUpdate({});
+    globalShowLogin = true;
+    notifyShowLoginChange();
   };
 
   const value = {
@@ -79,8 +92,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     credentials,
     login,
     logout,
-    showLogin: showLoginRef.current,
-    setShowLogin,
+    showLogin,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
