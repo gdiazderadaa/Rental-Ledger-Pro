@@ -6,6 +6,7 @@ import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, C
 import { Layout } from "@/components/layout/Layout";
 import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -36,17 +37,17 @@ export default function Summary() {
   const { data: summary, isLoading, error } = useYearSummary(year, useYtd);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/settings/expenses`)
+    authFetch(`${API_BASE}/api/settings/expenses`)
       .then((r) => r.json())
-      .then((d) => setExpensesConfig(d))
-      .catch(() => {});
+      .then((d) => setExpensesConfig(Array.isArray(d) ? d : []))
+      .catch(() => setExpensesConfig([]));
   }, []);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/expenses/one-off?year=${year}`)
+    authFetch(`${API_BASE}/api/expenses/one-off?year=${year}`)
       .then((r) => r.json())
-      .then((d) => setOneOffExpenses(d))
-      .catch(() => {});
+      .then((d) => setOneOffExpenses(Array.isArray(d) ? d : []))
+      .catch(() => setOneOffExpenses([]));
   }, [year]);
 
   const calculatePeriodExpenses = () => {
@@ -115,7 +116,7 @@ export default function Summary() {
 
   const getOneOffForMonth = (monthNum: number) => {
     const today = new Date().toISOString().split("T")[0];
-    return oneOffExpenses
+    return (oneOffExpenses || [])
       .filter((e) => e.month === monthNum)
       .filter((e) => !useYtd || e.date <= today)
       .reduce((sum, e) => sum + e.amount, 0);
@@ -123,7 +124,7 @@ export default function Summary() {
 
   const calculateOneOffExpenses = () => {
     const today = new Date().toISOString().split("T")[0];
-    return oneOffExpenses
+    return (oneOffExpenses || [])
       .filter((e) => !useYtd || e.date <= today)
       .reduce((sum, e) => sum + e.amount, 0);
   };

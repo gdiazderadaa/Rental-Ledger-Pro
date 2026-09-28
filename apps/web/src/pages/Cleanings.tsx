@@ -9,6 +9,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select,
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
 import { Plus, Trash2, Edit2, Sparkles, ArrowDownLeft, CalendarDays, Settings2, Check } from "lucide-react";
+import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const DEFAULT_CLEANER_NAME = "Nevi";
@@ -25,14 +26,13 @@ interface PricingConfig {
 type PricingFormValues = { effectiveFrom: string; shortStayCost: number; longStayCost: number; nightsThreshold: number };
 
 async function fetchPricing(): Promise<PricingConfig[]> {
-  const res = await fetch(`${API_BASE}/api/settings/pricing`);
+  const res = await authFetch(`${API_BASE}/api/settings/pricing`);
   return res.json();
 }
 
 async function apiCreatePricing(data: PricingFormValues): Promise<PricingConfig> {
-  const res = await fetch(`${API_BASE}/api/settings/pricing`, {
+  const res = await authFetch(`${API_BASE}/api/settings/pricing`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
   if (!res.ok) { const e = await res.json(); throw new Error(e.error ?? "Error"); }
@@ -40,16 +40,17 @@ async function apiCreatePricing(data: PricingFormValues): Promise<PricingConfig>
 }
 
 async function apiUpdatePricing(id: number, data: PricingFormValues): Promise<PricingConfig> {
-  const res = await fetch(`${API_BASE}/api/settings/pricing/${id}`, {
+  const res = await authFetch(`${API_BASE}/api/settings/pricing/${id}`, {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
   return res.json();
 }
 
 async function apiDeletePricing(id: number): Promise<void> {
-  await fetch(`${API_BASE}/api/settings/pricing/${id}`, { method: "DELETE" });
+  await authFetch(`${API_BASE}/api/settings/pricing/${id}`, {
+    method: "DELETE",
+  });
 }
 
 const cleaningFormSchema = z.object({
@@ -107,14 +108,14 @@ export default function Cleanings() {
 
   const loadReservations = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/reservations?year=${year}`);
+      const res = await authFetch(`${API_BASE}/api/reservations?year=${year}`);
       setReservations(await res.json());
     } catch { /* ignore */ }
   };
 
   const loadWithdrawals = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/withdrawals?year=${year}`);
+      const res = await authFetch(`${API_BASE}/api/withdrawals?year=${year}`);
       setWithdrawals(await res.json());
     } catch { /* ignore */ }
     setWithdrawalsLoading(false);
@@ -302,9 +303,8 @@ export default function Cleanings() {
   };
 
   const onWithdrawalSubmit = async (data: WithdrawalFormData) => {
-    await fetch(`${API_BASE}/api/withdrawals`, {
+    await authFetch(`${API_BASE}/api/withdrawals`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
     setWithdrawalDialogOpen(false);
@@ -313,7 +313,9 @@ export default function Cleanings() {
 
   const handleDeleteWithdrawal = async (id: number) => {
     if (!window.confirm("¿Eliminar esta retirada?")) return;
-      await fetch(`${API_BASE}/api/withdrawals/${id}`, { method: "DELETE" });
+      await authFetch(`${API_BASE}/api/withdrawals/${id}`, {
+        method: "DELETE",
+      });
     loadWithdrawals();
   };
 

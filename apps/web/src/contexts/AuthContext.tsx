@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { setAuthCredentials, setOnAuthRequired } from "@workspace/api-client-react";
 
 interface AuthContextType {
@@ -19,31 +20,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const stored = localStorage.getItem(CREDENTIALS_KEY);
     return !stored;
   });
+  const queryClient = useQueryClient();
 
   useEffect(() => {
-    console.log("AuthProvider: Initializing auth");
-
     const stored = localStorage.getItem(CREDENTIALS_KEY);
     if (stored) {
       try {
         const creds = JSON.parse(stored);
-        console.log("AuthProvider: Found stored credentials");
         setCredentials(creds);
         setAuthCredentials(creds);
         setShowLogin(false);
       } catch (e) {
         console.error("Error parsing stored credentials", e);
         localStorage.removeItem(CREDENTIALS_KEY);
-        console.log("AuthProvider: No valid credentials, showing login");
         setShowLogin(true);
       }
     } else {
-      console.log("AuthProvider: No stored credentials, showing login");
       setShowLogin(true);
     }
 
     setOnAuthRequired(() => {
-      console.log("AuthProvider: Auth required callback triggered");
       setShowLogin(true);
     });
   }, []);
@@ -54,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthCredentials(creds);
     localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(creds));
     setShowLogin(false);
+    queryClient.invalidateQueries();
   };
 
   const logout = () => {
@@ -61,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthCredentials(null);
     localStorage.removeItem(CREDENTIALS_KEY);
     setShowLogin(true);
+    queryClient.clear();
   };
 
   const value = {
