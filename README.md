@@ -28,9 +28,12 @@ Crea un archivo `.env` en `apps/api/` con:
 ```
 DATABASE_URL=postgres://usuario:contraseña@host:puerto/basededatos
 PORT=3000
+AUTH_USER=admin
+AUTH_PASSWORD=tu_contraseña_segura
 ```
 
 > Nota: `PORT` es opcional (default: 3000). En Vercel, solo necesitas `DATABASE_URL`.
+> `AUTH_USER` y `AUTH_PASSWORD` son opcionales para desarrollo. Si no se configuran, la API no requerirá autenticación.
 
 ## Comandos principales
 
@@ -80,25 +83,32 @@ Desde la carpeta `apps/web/`:
 - Usa path aliases (`@workspace/db`, `@workspace/api-zod`) para importar módulos compartidos.
 - El proyecto está listo para despliegue en Vercel.
 
-## Despliegue en Vercel (API + Web)
+## Despliegue
 
-Configura **dos proyectos** en Vercel dentro del mismo repositorio con la **raíz del repositorio** como Root Directory:
+### API en Render
 
-1. Proyecto API
-   - Root Directory: `.`
-   - Install Command: `pnpm install`
-   - Build Command: `pnpm --filter api run build`
-   - Output Directory: `apps/api/dist`
-   - Variables de entorno obligatorias:
-     - `DATABASE_URL` (PostgreSQL connection string)
+Para desplegar la API en Render:
+1. Crea un nuevo Web Service en Render conectado a tu repositorio
+2. Configura:
+   - Build Command: `pnpm install && pnpm --filter api run build`
+   - Start Command: `node apps/api/dist/index.mjs`
+3. Variables de entorno obligatorias:
+   - `DATABASE_URL` (PostgreSQL connection string)
+4. Variables de entorno opcionales (para autenticación):
+   - `AUTH_USER` (Usuario para Basic Auth)
+   - `AUTH_PASSWORD` (Contraseña para Basic Auth)
 
-2. Proyecto Web
+### Web en Vercel
+
+Configura un proyecto en Vercel conectado a tu repositorio:
+
+1. Proyecto Web
    - Root Directory: `.`
    - Install Command: `pnpm install`
    - Build Command: `pnpm --filter web run build`
    - Output Directory: `apps/web/dist`
    - Variable de entorno:
-     - `VITE_API_BASE_URL=https://TU-PROYECTO-API.vercel.app`
+     - `VITE_API_BASE_URL=https://TU-PROYECTO-API.onrender.com`
 
    Importante para evitar 404 al refrescar rutas (`/reservations`, `/settings`, etc):
    - Si el proyecto Web usa Root Directory `apps/web`, se aplica `apps/web/vercel.json` automáticamente.
@@ -110,9 +120,9 @@ Configura **dos proyectos** en Vercel dentro del mismo repositorio con la **raí
 
 - En desarrollo local, la web usa el proxy de Vite (`/api -> http://localhost:3000`).
 - En producción, la web usa `VITE_API_BASE_URL` y hace requests a:
-  - `https://TU-PROYECTO-API.vercel.app/api/...`
+  - `https://TU-PROYECTO-API.onrender.com/api/...`
 
-Si cambias dominios o preview URLs, actualiza `VITE_API_BASE_URL` en el proyecto Web.
+Si cambias dominios, actualiza `VITE_API_BASE_URL` en el proyecto Web.
 
 ---
 

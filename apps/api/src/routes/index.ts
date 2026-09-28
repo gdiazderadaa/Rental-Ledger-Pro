@@ -4,10 +4,15 @@ import reservationsRouter from "./reservations";
 import cleaningsRouter from "./cleanings";
 import importRouter from "./import";
 import settingsRouter from "./settings";
+import { basicAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+// Health check no requiere autenticación
 router.use(healthRouter);
+
+// Las demás rutas requieren autenticación
+router.use(basicAuth);
 router.use(reservationsRouter);
 router.use(cleaningsRouter);
 router.use(importRouter);
