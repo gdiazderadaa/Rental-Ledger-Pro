@@ -21,7 +21,11 @@ export function LoginDialog() {
   };
 
   return (
-    <Dialog open={showLogin} onOpenChange={setShowLogin}>
+    <Dialog open={showLogin} onOpenChange={(open) => {
+      if (!open) {
+        setShowLogin(false);
+      }
+    }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Iniciar Sesión</DialogTitle>

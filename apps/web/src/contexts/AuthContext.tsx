@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
 import { setAuthCredentials, setOnAuthRequired } from "@workspace/api-client-react";
 
 interface AuthContextType {
@@ -17,8 +17,17 @@ const CREDENTIALS_KEY = "auth_credentials";
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [credentials, setCredentials] = useState<{ username: string; password: string } | null>(null);
   const [showLogin, setShowLogin] = useState(false);
+  const setShowLoginRef = useRef(setShowLogin);
+  const isInitialized = useRef(false);
 
   useEffect(() => {
+    setShowLoginRef.current = setShowLogin;
+  }, [setShowLogin]);
+
+  useEffect(() => {
+    if (isInitialized.current) return;
+    isInitialized.current = true;
+
     const stored = localStorage.getItem(CREDENTIALS_KEY);
     if (stored) {
       try {
@@ -28,11 +37,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       } catch (e) {
         console.error("Error parsing stored credentials", e);
         localStorage.removeItem(CREDENTIALS_KEY);
+        setShowLogin(true);
       }
+    } else {
+      setShowLogin(true);
     }
 
     setOnAuthRequired(() => {
-      setShowLogin(true);
+      setShowLoginRef.current(true);
     });
   }, []);
 
