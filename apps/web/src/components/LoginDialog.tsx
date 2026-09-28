@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 
 export function LoginDialog() {
-  const { showLogin, setShowLogin, login } = useAuth();
+  const { showLogin, login } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -20,15 +19,15 @@ export function LoginDialog() {
     login(username, password);
   };
 
+  if (!showLogin) return null;
+
   return (
-    <Dialog open={showLogin} onOpenChange={() => {}}>
-      <DialogContent onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
-        <DialogHeader>
-          <DialogTitle>Iniciar Sesión</DialogTitle>
-          <DialogDescription>
-            Ingresa tus credenciales para acceder a Rental Ledger Pro
-          </DialogDescription>
-        </DialogHeader>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
+      <div className="w-full max-w-lg rounded-lg border bg-background p-6 shadow-lg">
+        <h2 className="text-lg font-semibold">Iniciar Sesión</h2>
+        <p className="text-sm text-muted-foreground mb-4">
+          Ingresa tus credenciales para acceder a Rental Ledger Pro
+        </p>
         <form onSubmit={handleSubmit}>
           <div className="space-y-4 py-4">
             <div className="space-y-2">
@@ -59,11 +58,11 @@ export function LoginDialog() {
             </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>
-          <DialogFooter>
+          <div className="flex justify-end">
             <Button type="submit">Iniciar Sesión</Button>
-          </DialogFooter>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </div>
   );
 }
