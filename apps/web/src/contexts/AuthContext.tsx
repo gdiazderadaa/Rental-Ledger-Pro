@@ -16,13 +16,14 @@ const CREDENTIALS_KEY = "auth_credentials";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [credentials, setCredentials] = useState<{ username: string; password: string } | null>(null);
-  const [showLogin, setShowLogin] = useState(false);
-  const setShowLoginRef = useRef(setShowLogin);
+  const showLoginRef = useRef(true);
+  const [, forceUpdate] = useState({});
   const isInitialized = useRef(false);
 
-  useEffect(() => {
-    setShowLoginRef.current = setShowLogin;
-  }, [setShowLogin]);
+  const setShowLogin = (show: boolean) => {
+    showLoginRef.current = show;
+    forceUpdate({});
+  };
 
   useEffect(() => {
     if (isInitialized.current) return;
@@ -37,40 +38,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.log("AuthProvider: Found stored credentials");
         setCredentials(creds);
         setAuthCredentials(creds);
+        showLoginRef.current = false;
       } catch (e) {
         console.error("Error parsing stored credentials", e);
         localStorage.removeItem(CREDENTIALS_KEY);
         console.log("AuthProvider: No valid credentials, showing login");
-        setShowLogin(true);
+        showLoginRef.current = true;
       }
     } else {
       console.log("AuthProvider: No stored credentials, showing login");
-      setShowLogin(true);
+      showLoginRef.current = true;
     }
 
     setOnAuthRequired(() => {
       console.log("AuthProvider: Auth required callback triggered");
-      setShowLoginRef.current(true);
+      showLoginRef.current = true;
+      forceUpdate({});
     });
   }, []);
-
-  useEffect(() => {
-    console.log("AuthProvider: showLogin changed to", showLogin);
-  }, [showLogin]);
 
   const login = (username: string, password: string) => {
     const creds = { username, password };
     setCredentials(creds);
     setAuthCredentials(creds);
     localStorage.setItem(CREDENTIALS_KEY, JSON.stringify(creds));
-    setShowLogin(false);
+    showLoginRef.current = false;
+    forceUpdate({});
   };
 
   const logout = () => {
     setCredentials(null);
     setAuthCredentials(null);
     localStorage.removeItem(CREDENTIALS_KEY);
-    setShowLogin(true);
+    showLoginRef.current = true;
+    forceUpdate({});
   };
 
   const value = {
@@ -78,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     credentials,
     login,
     logout,
-    showLogin,
+    showLogin: showLoginRef.current,
     setShowLogin,
   };
 
