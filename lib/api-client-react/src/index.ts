@@ -98,11 +98,38 @@ const env = (import.meta as ImportMeta & { env?: { VITE_API_BASE_URL?: string } 
 const apiOrigin = env?.VITE_API_BASE_URL?.replace(/\/$/, "") ?? "";
 const BASE = apiOrigin ? `${apiOrigin}/api` : "/api";
 
+let authCredentials: { username: string; password: string } | null = null;
+let onAuthRequired: (() => void) | null = null;
+
+export function setAuthCredentials(credentials: { username: string; password: string } | null) {
+  authCredentials = credentials;
+}
+
+export function setOnAuthRequired(callback: () => void) {
+  onAuthRequired = callback;
+}
+
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...(options?.headers as Record<string, string> || {}) };
+
+  if (authCredentials) {
+    const encoded = btoa(`${authCredentials.username}:${authCredentials.password}`);
+    headers["Authorization"] = `Basic ${encoded}`;
+  }
+
   const res = await fetch(`${BASE}${path}`, {
-    headers: { "Content-Type": "application/json", ...options?.headers },
+    headers,
     ...options,
   });
+
+  if (res.status === 401) {
+    if (onAuthRequired) {
+      onAuthRequired();
+    }
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error ?? "Autenticación requerida");
+  }
+
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error((err as { error?: string }).error ?? `HTTP ${res.status}`);
