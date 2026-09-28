@@ -117,12 +117,15 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
     headers["Authorization"] = `Basic ${encoded}`;
   }
 
+  console.log(`apiFetch: ${path} with credentials:`, !!authCredentials);
+
   const res = await fetch(`${BASE}${path}`, {
     headers,
     ...options,
   });
 
   if (res.status === 401) {
+    console.log(`apiFetch: 401 error on ${path}, triggering auth required`);
     if (onAuthRequired) {
       onAuthRequired();
     }
