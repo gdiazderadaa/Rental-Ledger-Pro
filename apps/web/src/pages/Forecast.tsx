@@ -3,7 +3,6 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useMutation } from "@tanstack/react-query";
-import { useBalanceForecast } from "@/hooks/use-app-api";
 import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select } from "@/components/ui";
 import { formatCurrency } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
@@ -94,9 +93,17 @@ async function fetchRunway(data: RunwayForm & { monthlyExpenses: number }): Prom
   return res.json();
 }
 
+async function fetchBalanceForecast(data: ForecastForm & { monthlyExpenses: number }): Promise<ForecastResult> {
+  const res = await authFetch(`${API_BASE}/api/balance-forecast`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error("Error al calcular");
+  return res.json();
+}
+
 // ── Componente ─────────────────────────────────────────────────────
 export default function Forecast() {
-  const balanceMutation = useBalanceForecast();
   const [result, setResult] = useState<ForecastResult | null>(null);
   const [runway, setRunway] = useState<RunwayResult | null>(null);
   const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
@@ -124,24 +131,16 @@ export default function Forecast() {
       .catch(() => {});
   }, []);
 
+  const balanceMutation = useMutation({ mutationFn: fetchBalanceForecast });
   const runwayMutation = useMutation({ mutationFn: fetchRunway });
 
   const onForecastSubmit = (data: ForecastForm) => {
     const monthlyExpenses = getExpenseForMonth(expensesConfig, data.year, data.month);
     balanceMutation.mutate(
-      { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year },
+      { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year, monthlyExpenses },
       {
         onSuccess: (res) => {
-          const projected = res.projectedBalance - monthlyExpenses;
-          setResult({
-            currentBankBalance: res.currentBankBalance,
-            netIncomeThisMonth: res.netIncomeThisMonth,
-            pendingCleaningCosts: res.pendingCleaningCosts,
-            monthlyExpenses,
-            projectedBalance: projected,
-            hasSufficientFunds: projected >= 0,
-            shortfall: projected < 0 ? Math.abs(projected) : 0,
-          });
+          setResult(res);
         },
       }
     );
