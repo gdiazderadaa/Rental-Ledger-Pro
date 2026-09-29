@@ -11,6 +11,7 @@ import { Layout } from "@/components/layout/Layout";
 import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays, ChevronDown, ChevronRight, Bath } from "lucide-react";
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
+import { authFetch } from "@/lib/auth-fetch";
 
 const VAT_RATE = 0.24; // IVA aplicable al bruto ingresado
 const BOOKING_COMMISSIONS_VAT_RATE = 0.21; // IVA sobre las comisiones de Booking
@@ -959,7 +960,7 @@ export default function Reservations() {
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const previewRes = await fetch(`${API_BASE}/api/import/preview`, { method: "POST", body: formData });
+      const previewRes = await authFetch(`${API_BASE}/api/import/preview`, { method: "POST", body: formData });
       const previewParsed = await parseApiResponse(previewRes);
 
       if (previewParsed.ok) {
@@ -988,9 +989,8 @@ export default function Reservations() {
     if (!importPreview) return;
     setRemappingImport(true);
     try {
-      const res = await fetch(`${API_BASE}/api/import/preview/remap`, {
+      const res = await authFetch(`${API_BASE}/api/import/preview/remap`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           token: importPreview.token,
           mapping: importColumnMapping,
@@ -1023,9 +1023,8 @@ export default function Reservations() {
     const shouldRefreshCurrentYear = importPreview.reservations.some((reservation) => reservation.year === year);
     setConfirmingImport(true);
     try {
-      const res = await fetch(`${API_BASE}/api/import/confirm`, {
+      const res = await authFetch(`${API_BASE}/api/import/confirm`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: importPreview.token }),
       });
       const parsed = await parseApiResponse(res);

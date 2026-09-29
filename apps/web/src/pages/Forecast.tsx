@@ -9,6 +9,7 @@ import { formatCurrency } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
 import { Wallet, ArrowRight, ShieldCheck, AlertTriangle, CalendarClock, TrendingDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -85,9 +86,8 @@ function getExpenseForMonth(configs: ExpensesConfig[], year: number, month: numb
 }
 
 async function fetchRunway(data: RunwayForm & { monthlyExpenses: number }): Promise<RunwayResult> {
-  const res = await fetch(`${API_BASE}/api/runway-forecast`, {
+  const res = await authFetch(`${API_BASE}/api/runway-forecast`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
   if (!res.ok) throw new Error("Error al calcular");
@@ -118,7 +118,7 @@ export default function Forecast() {
   });
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/settings/expenses`)
+    authFetch(`${API_BASE}/api/settings/expenses`)
       .then((r) => r.json())
       .then((d) => setExpensesConfig(d))
       .catch(() => {});

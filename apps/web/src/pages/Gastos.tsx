@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Receipt, Plus, Edit2, Trash2 } from "lucide-react";
+import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -76,7 +77,7 @@ export default function Gastos() {
 
   const loadPeriodicExpenses = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/settings/expenses`);
+      const res = await authFetch(`${API_BASE}/api/settings/expenses`);
       if (res.ok) {
         const data = await res.json();
         setExpenses(data);
@@ -89,7 +90,7 @@ export default function Gastos() {
   const loadOneOffExpenses = async (selectedYear: number) => {
     setOneOffLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/expenses/one-off?year=${selectedYear}`);
+      const res = await authFetch(`${API_BASE}/api/expenses/one-off?year=${selectedYear}`);
       if (res.ok) {
         const data = await res.json();
         setOneOffExpenses(data);
@@ -105,9 +106,8 @@ export default function Gastos() {
       : `${API_BASE}/api/settings/expenses`;
     const method = editingPeriodicId ? "PUT" : "POST";
 
-    const res = await fetch(url, {
+    const res = await authFetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(values),
     });
 
@@ -128,9 +128,8 @@ export default function Gastos() {
       : `${API_BASE}/api/expenses/one-off`;
     const method = editingOneOffId ? "PUT" : "POST";
 
-    const res = await fetch(url, {
+    const res = await authFetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(values),
     });
 
@@ -165,13 +164,13 @@ export default function Gastos() {
 
   const deletePeriodic = async (id: number) => {
     if (!window.confirm("¿Eliminar este período de gastos?")) return;
-    const res = await fetch(`${API_BASE}/api/settings/expenses/${id}`, { method: "DELETE" });
+    const res = await authFetch(`${API_BASE}/api/settings/expenses/${id}`, { method: "DELETE" });
     if (res.ok) await loadPeriodicExpenses();
   };
 
   const deleteOneOff = async (id: number) => {
     if (!window.confirm("¿Eliminar este gasto puntual?")) return;
-    const res = await fetch(`${API_BASE}/api/expenses/one-off/${id}`, { method: "DELETE" });
+    const res = await authFetch(`${API_BASE}/api/expenses/one-off/${id}`, { method: "DELETE" });
     if (res.ok) await loadOneOffExpenses(year);
   };
 

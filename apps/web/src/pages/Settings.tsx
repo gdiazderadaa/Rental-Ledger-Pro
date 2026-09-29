@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Settings as SettingsIcon, Plus, Edit2, Trash2 } from "lucide-react";
+import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -39,7 +40,7 @@ export default function Settings() {
 
   const loadExpenses = async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/settings/expenses`);
+      const res = await authFetch(`${API_BASE}/api/settings/expenses`);
       if (res.ok) {
         const data = await res.json();
         setExpenses(data);
@@ -57,9 +58,8 @@ export default function Settings() {
       : `${API_BASE}/api/settings/expenses`;
     const method = editingId ? "PUT" : "POST";
 
-    const res = await fetch(url, {
+    const res = await authFetch(url, {
       method,
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(values),
     });
 
@@ -83,7 +83,7 @@ export default function Settings() {
 
   const handleDelete = async (id: number) => {
     if (confirm("¿Eliminar este período de gastos?")) {
-      const res = await fetch(`${API_BASE}/api/settings/expenses/${id}`, {
+      const res = await authFetch(`${API_BASE}/api/settings/expenses/${id}`, {
         method: "DELETE",
       });
       if (res.ok) {
