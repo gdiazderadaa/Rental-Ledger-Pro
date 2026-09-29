@@ -371,7 +371,7 @@ export default function Cleanings() {
                   onChange={(e) => setCleanerFilter(e.target.value)}
                   className="h-8 text-xs w-48 bg-white text-slate-900 border-white/70"
                 >
-                  <option value={ALL_CLEANERS_VALUE}>Todos los limpiadores</option>
+                  <option value={ALL_CLEANERS_VALUE}>Todos</option>
                   {cleanerOptions.map((name) => (
                     <option key={name} value={name}>{name}</option>
                   ))}
@@ -462,7 +462,7 @@ export default function Cleanings() {
           <CardHeader className="pb-3 border-b flex flex-row items-center justify-between">
             <CardTitle className="flex items-center gap-2 text-lg">
               <ArrowDownLeft size={18} className="text-blue-500" />
-              Cobros
+              Cobros del año {year}
             </CardTitle>
             <Button size="sm" onClick={openWithdrawal} className="gap-1.5 h-8"><Plus size={15} /><span className="hidden sm:inline">Nuevo Cobro</span></Button>
           </CardHeader>
