@@ -317,7 +317,7 @@ export default function Forecast() {
                       <div className="mx-auto w-14 h-14 bg-white/20 rounded-full flex items-center justify-center mb-3 backdrop-blur-sm">
                         {finalOk ? <ShieldCheck size={28} /> : <AlertTriangle size={28} />}
                       </div>
-                      <p className="text-sm font-medium opacity-80 mb-1">Saldo previsto a fin de año ({finalMonth?.label})</p>
+                      <p className="text-sm font-medium opacity-80 mb-1">Saldo hasta agotar fondos ({finalMonth?.label})</p>
                       <div className="text-4xl font-extrabold">{formatCurrency(finalBalance)}</div>
                       {negativeMonths.length > 0 && (
                         <p className="text-sm mt-2 opacity-90 bg-black/20 rounded-lg px-3 py-1 inline-block">

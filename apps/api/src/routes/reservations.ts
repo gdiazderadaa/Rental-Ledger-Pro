@@ -427,21 +427,40 @@ router.post("/runway-forecast", async (req, res) => {
   }, {});
 
   const currentMonth = new Date().getMonth() + 1;
-  const months = Array.from({ length: 12 - currentMonth + 1 }, (_, i) => {
-    const month = currentMonth + i;
-    const key = `${currentYear}-${month}`;
-    const data = futureByMonth[key] ?? { income: 0, cleaningCosts: 0, reservationCount: 0 };
-    const label = new Date(currentYear, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
-    const periodExpense = getExpenseForMonth(expensesConfigs, currentYear, month);
-    const netChange = data.income - data.cleaningCosts - periodExpense;
-    return { year: currentYear, month, label, income: data.income, cleaningCosts: data.cleaningCosts, expenses: periodExpense, netChange, runningBalance: 0, hasFunds: false, reservationCount: data.reservationCount };
-  });
-
+  let year = currentYear;
+  let month = currentMonth;
   let balance = currentBankBalance - pendingBote;
-  const enrichedMonths = months.map((m) => {
-    balance += m.netChange;
-    return { ...m, runningBalance: balance, hasFunds: balance >= 0 };
-  });
+  const enrichedMonths = [];
+  const maxMonths = 120; // Límite de seguridad: 10 años
+
+  while (balance >= 0 && enrichedMonths.length < maxMonths) {
+    const key = `${year}-${month}`;
+    const data = futureByMonth[key] ?? { income: 0, cleaningCosts: 0, reservationCount: 0 };
+    const label = new Date(year, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
+    const periodExpense = getExpenseForMonth(expensesConfigs, year, month);
+    const netChange = data.income - data.cleaningCosts - periodExpense;
+    
+    balance += netChange;
+    
+    enrichedMonths.push({
+      year,
+      month,
+      label,
+      income: data.income,
+      cleaningCosts: data.cleaningCosts,
+      expenses: periodExpense,
+      netChange,
+      runningBalance: balance,
+      hasFunds: balance >= 0,
+      reservationCount: data.reservationCount,
+    });
+
+    month++;
+    if (month > 12) {
+      month = 1;
+      year++;
+    }
+  }
 
   res.json({
     currentBankBalance,
