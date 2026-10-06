@@ -13,7 +13,6 @@ import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 import { authFetch } from "@/lib/auth-fetch";
 
-const VAT_RATE = 0.24; // IVA aplicable al bruto ingresado
 const BOOKING_COMMISSIONS_VAT_RATE = 0.21; // IVA sobre las comisiones de Booking
 const BOOKING_COMMISSION_RATE = 0.15; // Comisión de Booking
 const BOOKING_PAYMENT_FEE_RATE = 0.013; // Comisión de pago de Booking
@@ -794,6 +793,7 @@ export default function Reservations() {
   const [importPlatformDefault, setImportPlatformDefault] = useState<Reservation["platform"]>("booking");
   const [remappingImport, setRemappingImport] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [currentTaxRate, setCurrentTaxRate] = useState(0.24);
 
   const { register, handleSubmit, reset, setValue, control, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(formSchema),
@@ -817,6 +817,31 @@ export default function Reservations() {
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
   const watchedCheckOut = useWatch({ control, name: "checkOut" });
 
+  // Load applicable tax rate based on check-in date
+  useEffect(() => {
+    const loadTaxRate = async () => {
+      if (watchedCheckIn) {
+        try {
+          const res = await authFetch(`${API_BASE}/api/settings/taxes`);
+          if (res.ok) {
+            const taxes = await res.json();
+            const applicableTax = taxes.find((t: any) => {
+              const effectiveFrom = new Date(t.effectiveFrom);
+              const effectiveTo = t.effectiveTo ? new Date(t.effectiveTo) : null;
+              const checkInDate = new Date(watchedCheckIn);
+              return checkInDate >= effectiveFrom && (!effectiveTo || checkInDate <= effectiveTo);
+            });
+            setCurrentTaxRate(applicableTax ? applicableTax.percentage / 100 : 0.24);
+          }
+        } catch (err) {
+          console.error(err);
+          setCurrentTaxRate(0.24);
+        }
+      }
+    };
+    loadTaxRate();
+  }, [watchedCheckIn]);
+
   useEffect(() => {
     const bookingGross = Number(watchedBookingGross) || 0;
     if (watchedPlatform === "booking" && bookingGross > 0) {
@@ -832,11 +857,11 @@ export default function Reservations() {
   useEffect(() => {
     const gross = Number(watchedGross) || 0;
     if (watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo") {
-      setValue("platformFee", parseFloat((gross * VAT_RATE).toFixed(2)));
+      setValue("platformFee", parseFloat((gross * currentTaxRate).toFixed(2)));
     } else {
       setValue("platformFee", 0);
     }
-  }, [watchedGross, watchedPlatform, setValue]);
+  }, [watchedGross, watchedPlatform, currentTaxRate, setValue]);
 
   useEffect(() => {
     // Auto-calculate cleaning cost for future stays

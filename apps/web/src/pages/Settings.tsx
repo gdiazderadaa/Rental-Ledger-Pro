@@ -12,51 +12,55 @@ import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
-const expensesConfigSchema = z.object({
-  effectiveFrom: z.string().min(1, "Fecha requerida"),
-  monthlyAmount: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
+const taxConfigSchema = z.object({
+  concept: z.string().min(1, "Concepto es requerido"),
+  percentage: z.coerce.number().min(0, "El porcentaje debe ser mayor o igual a 0").max(100, "El porcentaje no puede exceder 100"),
+  effectiveFrom: z.string().min(1, "Fecha de inicio requerida"),
+  effectiveTo: z.string().optional(),
 });
-type ExpensesConfigFormValues = z.infer<typeof expensesConfigSchema>;
+type TaxConfigFormValues = z.infer<typeof taxConfigSchema>;
 
-interface ExpensesConfig {
+interface TaxConfig {
   id: number;
+  concept: string;
+  percentage: number;
   effectiveFrom: string;
-  monthlyAmount: number;
+  effectiveTo?: string;
 }
 
 export default function Settings() {
-  const [expenses, setExpenses] = useState<ExpensesConfig[]>([]);
-  const [expensesLoading, setExpensesLoading] = useState(true);
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [taxes, setTaxes] = useState<TaxConfig[]>([]);
+  const [taxesLoading, setTaxesLoading] = useState(true);
+  const [editingTaxId, setEditingTaxId] = useState<number | null>(null);
 
-  const expensesForm = useForm<ExpensesConfigFormValues>({
-    resolver: zodResolver(expensesConfigSchema),
-    defaultValues: { effectiveFrom: "", monthlyAmount: 0 },
+  const taxForm = useForm<TaxConfigFormValues>({
+    resolver: zodResolver(taxConfigSchema),
+    defaultValues: { concept: "", percentage: 0, effectiveFrom: "", effectiveTo: "" },
   });
 
   useEffect(() => {
-    loadExpenses();
+    loadTaxes();
   }, []);
 
-  const loadExpenses = async () => {
+  const loadTaxes = async () => {
     try {
-      const res = await authFetch(`${API_BASE}/api/settings/expenses`);
+      const res = await authFetch(`${API_BASE}/api/settings/taxes`);
       if (res.ok) {
         const data = await res.json();
-        setExpenses(data);
+        setTaxes(data);
       }
     } catch (err) {
       console.error(err);
     } finally {
-      setExpensesLoading(false);
+      setTaxesLoading(false);
     }
   };
 
-  const onExpensesSubmit = async (values: ExpensesConfigFormValues) => {
-    const url = editingId
-      ? `${API_BASE}/api/settings/expenses/${editingId}`
-      : `${API_BASE}/api/settings/expenses`;
-    const method = editingId ? "PUT" : "POST";
+  const onTaxSubmit = async (values: TaxConfigFormValues) => {
+    const url = editingTaxId
+      ? `${API_BASE}/api/settings/taxes/${editingTaxId}`
+      : `${API_BASE}/api/settings/taxes`;
+    const method = editingTaxId ? "PUT" : "POST";
 
     const res = await authFetch(url, {
       method,
@@ -64,37 +68,39 @@ export default function Settings() {
     });
 
     if (res.ok) {
-      await loadExpenses();
-      expensesForm.reset();
-      setEditingId(null);
+      await loadTaxes();
+      taxForm.reset();
+      setEditingTaxId(null);
     } else {
       const error = await res.json();
       alert(error.error || "Error al guardar");
     }
   };
 
-  const handleEdit = (config: ExpensesConfig) => {
-    setEditingId(config.id);
-    expensesForm.reset({
+  const handleTaxEdit = (config: TaxConfig) => {
+    setEditingTaxId(config.id);
+    taxForm.reset({
+      concept: config.concept,
+      percentage: config.percentage,
       effectiveFrom: config.effectiveFrom,
-      monthlyAmount: config.monthlyAmount,
+      effectiveTo: config.effectiveTo || "",
     });
   };
 
-  const handleDelete = async (id: number) => {
-    if (confirm("¿Eliminar este período de gastos?")) {
-      const res = await authFetch(`${API_BASE}/api/settings/expenses/${id}`, {
+  const handleTaxDelete = async (id: number) => {
+    if (confirm("¿Eliminar este impuesto?")) {
+      const res = await authFetch(`${API_BASE}/api/settings/taxes/${id}`, {
         method: "DELETE",
       });
       if (res.ok) {
-        await loadExpenses();
+        await loadTaxes();
       }
     }
   };
 
-  const handleCancel = () => {
-    setEditingId(null);
-    expensesForm.reset();
+  const handleTaxCancel = () => {
+    setEditingTaxId(null);
+    taxForm.reset();
   };
 
   return (
@@ -108,54 +114,70 @@ export default function Settings() {
       </div>
 
       <div className="max-w-2xl space-y-6">
-        {/* Gastos por Períodos */}
+        {/* Impuestos */}
         <Card className="shadow-sm">
           <CardHeader className="bg-muted/30 border-b pb-4">
             <CardTitle className="flex items-center gap-2 text-base">
-              Gastos por Períodos
+              Impuestos
             </CardTitle>
           </CardHeader>
           <CardContent className="p-6 space-y-6">
-            {expensesLoading ? (
+            {taxesLoading ? (
               <p className="text-muted-foreground text-sm">Cargando...</p>
             ) : (
               <>
-                <form onSubmit={expensesForm.handleSubmit(onExpensesSubmit)} className="space-y-4 border-b pb-6">
+                <form onSubmit={taxForm.handleSubmit(onTaxSubmit)} className="space-y-4 border-b pb-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold">Concepto</Label>
+                      <Input
+                        placeholder="Ej: IVA General"
+                        {...taxForm.register("concept")}
+                      />
+                      {taxForm.formState.errors.concept && (
+                        <span className="text-sm text-destructive">{taxForm.formState.errors.concept.message}</span>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold">Porcentaje (%)</Label>
+                      <div className="relative">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          placeholder="0.00"
+                          {...taxForm.register("percentage")}
+                        />
+                        <span className="absolute right-3 top-3 text-muted-foreground font-medium">%</span>
+                      </div>
+                      {taxForm.formState.errors.percentage && (
+                        <span className="text-sm text-destructive">{taxForm.formState.errors.percentage.message}</span>
+                      )}
+                    </div>
                     <div className="space-y-2">
                       <Label className="text-sm font-semibold">Fecha de inicio</Label>
                       <Input
                         type="date"
-                        {...expensesForm.register("effectiveFrom")}
+                        {...taxForm.register("effectiveFrom")}
                       />
-                      {expensesForm.formState.errors.effectiveFrom && (
-                        <span className="text-sm text-destructive">{expensesForm.formState.errors.effectiveFrom.message}</span>
+                      {taxForm.formState.errors.effectiveFrom && (
+                        <span className="text-sm text-destructive">{taxForm.formState.errors.effectiveFrom.message}</span>
                       )}
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-sm font-semibold">Gastos mensuales (€)</Label>
-                      <div className="relative">
-                        <span className="absolute left-3 top-3 text-muted-foreground font-medium">€</span>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          className="pl-8"
-                          placeholder="0.00"
-                          {...expensesForm.register("monthlyAmount")}
-                        />
-                      </div>
-                      {expensesForm.formState.errors.monthlyAmount && (
-                        <span className="text-sm text-destructive">{expensesForm.formState.errors.monthlyAmount.message}</span>
-                      )}
+                      <Label className="text-sm font-semibold">Fecha de fin (opcional)</Label>
+                      <Input
+                        type="date"
+                        {...taxForm.register("effectiveTo")}
+                      />
                     </div>
                   </div>
 
                   <div className="flex gap-2">
-                    <Button type="submit" className="flex-1 h-10" disabled={expensesForm.formState.isSubmitting}>
-                      <Plus size={16} className="mr-2" /> {editingId ? "Actualizar" : "Agregar"}
+                    <Button type="submit" className="flex-1 h-10" disabled={taxForm.formState.isSubmitting}>
+                      <Plus size={16} className="mr-2" /> {editingTaxId ? "Actualizar" : "Agregar"}
                     </Button>
-                    {editingId && (
-                      <Button type="button" variant="outline" className="flex-1 h-10" onClick={handleCancel}>
+                    {editingTaxId && (
+                      <Button type="button" variant="outline" className="flex-1 h-10" onClick={handleTaxCancel}>
                         Cancelar
                       </Button>
                     )}
@@ -163,22 +185,25 @@ export default function Settings() {
                 </form>
 
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold">Períodos configurados</h3>
-                  {expenses.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No hay períodos configurados</p>
+                  <h3 className="text-sm font-semibold">Impuestos configurados</h3>
+                  {taxes.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No hay impuestos configurados (se usará 24% por defecto)</p>
                   ) : (
                     <div className="space-y-2">
-                      {expenses.map((config) => (
+                      {taxes.map((config) => (
                         <div key={config.id} className="flex items-center justify-between p-3 bg-muted/30 rounded-lg">
                           <div>
-                            <p className="text-sm font-medium">Desde {config.effectiveFrom}</p>
-                            <p className="text-sm text-muted-foreground">{config.monthlyAmount.toFixed(2)} € / mes</p>
+                            <p className="text-sm font-medium">{config.concept}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {config.percentage}% - Desde {config.effectiveFrom}
+                              {config.effectiveTo && ` hasta ${config.effectiveTo}`}
+                            </p>
                           </div>
                           <div className="flex gap-2">
                             <Button
                               size="sm"
                               variant="ghost"
-                              onClick={() => handleEdit(config)}
+                              onClick={() => handleTaxEdit(config)}
                             >
                               <Edit2 size={16} />
                             </Button>
@@ -186,7 +211,7 @@ export default function Settings() {
                               size="sm"
                               variant="ghost"
                               className="text-destructive"
-                              onClick={() => handleDelete(config.id)}
+                              onClick={() => handleTaxDelete(config.id)}
                             >
                               <Trash2 size={16} />
                             </Button>

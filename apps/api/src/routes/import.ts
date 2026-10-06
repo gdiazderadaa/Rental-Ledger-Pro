@@ -6,13 +6,13 @@ import { db } from "@workspace/db";
 import { reservationsTable, cleaningsTable, withdrawalsTable } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { getCleaningCostFromDB } from "../lib/pricing";
+import { getApplicableTaxRate } from "../lib/tax";
 
 const router: IRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
 
 const DEFAULT_CLEANER_NAME = "Nevi";
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
-const IMPORT_VAT_RATE = 0.24;
 
 type Platform = "booking" | "airbnb" | "vrbo" | "private" | "own";
 
@@ -590,8 +590,9 @@ async function parseWorkbookToPayload(
       }
       const effectivePlatform: Platform = (platform === "private" && grossAmount === 0) ? "own" : platform;
 
+      const taxRate = await getApplicableTaxRate(checkIn);
       const platformFee = (effectivePlatform === "booking" || effectivePlatform === "airbnb" || effectivePlatform === "vrbo")
-        ? Number((grossAmount * IMPORT_VAT_RATE).toFixed(2))
+        ? Number((grossAmount * taxRate).toFixed(2))
         : 0;
       const netAmount = Number((grossAmount - platformFee).toFixed(2));
       const rawCleaning = colIdx.cleaning >= 0 ? parseAmountValue(row[colIdx.cleaning]) : null;

@@ -11,6 +11,7 @@ import Reservations from "./pages/Reservations";
 import Cleanings from "./pages/Cleanings";
 import Forecast from "./pages/Forecast";
 import Gastos from "./pages/Gastos";
+import Settings from "./pages/Settings";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -29,7 +30,7 @@ function Router() {
       <Route path="/cleanings" component={Cleanings} />
       <Route path="/forecast" component={Forecast} />
       <Route path="/gastos" component={Gastos} />
-      <Route path="/settings"><Redirect to="/gastos" /></Route>
+      <Route path="/settings" component={Settings} />
       {/* Fallback to summary / root on unknown paths */}
       <Route component={NotFound} />
     </Switch>

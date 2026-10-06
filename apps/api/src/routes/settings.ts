@@ -7,8 +7,10 @@ import {
   insertExpensesConfigSchema,
   oneOffExpensesTable,
   insertOneOffExpenseSchema,
+  taxConfigTable,
+  insertTaxConfigSchema,
 } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, and, lte, or, isNull } from "drizzle-orm";
 import { asc } from "drizzle-orm";
 
 const router: IRouter = Router();
@@ -43,6 +45,17 @@ function mapOneOffExpense(e: typeof oneOffExpensesTable.$inferSelect) {
     year: e.year,
     month: e.month,
     createdAt: e.createdAt,
+  };
+}
+
+function mapTaxConfig(t: typeof taxConfigTable.$inferSelect) {
+  return {
+    id: t.id,
+    concept: t.concept,
+    percentage: parseFloat(t.percentage),
+    effectiveFrom: t.effectiveFrom,
+    effectiveTo: t.effectiveTo,
+    createdAt: t.createdAt,
   };
 }
 
@@ -264,6 +277,70 @@ router.put("/expenses/one-off/:id", async (req, res) => {
 router.delete("/expenses/one-off/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   await db.delete(oneOffExpensesTable).where(eq(oneOffExpensesTable.id, id));
+  res.status(204).send();
+});
+
+// Tax Config CRUD
+router.get("/settings/taxes", async (_req, res) => {
+  const rows = await db
+    .select()
+    .from(taxConfigTable)
+    .orderBy(asc(taxConfigTable.effectiveFrom));
+  res.json(rows.map(mapTaxConfig));
+});
+
+router.post("/settings/taxes", async (req, res) => {
+  const parsed = insertTaxConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const data = parsed.data;
+  const [row] = await db
+    .insert(taxConfigTable)
+    .values({
+      concept: data.concept,
+      percentage: data.percentage.toString(),
+      effectiveFrom: data.effectiveFrom,
+      effectiveTo: data.effectiveTo ?? null,
+    })
+    .returning();
+
+  res.status(201).json(mapTaxConfig(row));
+});
+
+router.put("/settings/taxes/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const parsed = insertTaxConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+
+  const data = parsed.data;
+  const [row] = await db
+    .update(taxConfigTable)
+    .set({
+      concept: data.concept,
+      percentage: data.percentage.toString(),
+      effectiveFrom: data.effectiveFrom,
+      effectiveTo: data.effectiveTo ?? null,
+    })
+    .where(eq(taxConfigTable.id, id))
+    .returning();
+
+  if (!row) {
+    res.status(404).json({ error: "Configuración de impuesto no encontrada" });
+    return;
+  }
+
+  res.json(mapTaxConfig(row));
+});
+
+router.delete("/settings/taxes/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  await db.delete(taxConfigTable).where(eq(taxConfigTable.id, id));
   res.status(204).send();
 });
 
