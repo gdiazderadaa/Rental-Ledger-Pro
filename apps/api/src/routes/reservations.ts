@@ -25,6 +25,7 @@ import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
 const DEFAULT_CLEANER_NAME = "Nevi";
+const OUTPUT_VAT_BOOKING_DATE = "2026-12-01";
 
 function mapReservation(
   r: typeof reservationsTable.$inferSelect,
@@ -34,6 +35,7 @@ function mapReservation(
     id: r.id,
     platform: r.platform,
     guestName: r.guestName,
+    bookingDate: r.bookingDate,
     checkIn: r.checkIn,
     checkOut: r.checkOut,
     nights: r.nights,
@@ -126,7 +128,9 @@ function getReservationTaxesBreakdown(
     .slice(0, 10);
   const base = Number(reservation.guestPaidAmount ?? reservation.grossAmount);
   const irnr = getApplicableTax(taxConfigs, "irnr", date);
-  const outputVat = getApplicableTax(taxConfigs, "output_vat", date);
+  const outputVat = reservation.bookingDate >= OUTPUT_VAT_BOOKING_DATE && reservation.nights <= 30
+    ? getApplicableTax(taxConfigs, "output_vat", date)
+    : undefined;
   const irnrRate = irnr ? Number(irnr.percentage) / 100 : 0.24;
   const outputVatRate = outputVat ? Number(outputVat.percentage) : 0;
   const irnrAmount = Math.round(base * irnrRate * 100) / 100;
@@ -244,6 +248,7 @@ router.post("/reservations", async (req, res) => {
   const [row] = await db.insert(reservationsTable).values({
     platform: data.platform,
     guestName: data.guestName,
+    bookingDate: data.bookingDate ?? new Date().toISOString().slice(0, 10),
     checkIn: data.checkIn,
     checkOut: data.checkOut,
     nights,
@@ -304,6 +309,7 @@ router.put("/reservations/:id", async (req, res) => {
   const [row] = await db.update(reservationsTable).set({
     platform: data.platform,
     guestName: data.guestName,
+    bookingDate: data.bookingDate ?? existing.bookingDate,
     checkIn: data.checkIn,
     checkOut: data.checkOut,
     nights,

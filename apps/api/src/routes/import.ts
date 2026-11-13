@@ -19,6 +19,7 @@ type Platform = "booking" | "airbnb" | "vrbo" | "private" | "own";
 type ImportField =
   | "platform"
   | "guest"
+  | "bookingDate"
   | "checkIn"
   | "checkOut"
   | "nights"
@@ -38,6 +39,7 @@ interface ImportColumnOption {
 interface ParsedReservation {
   platform: Platform;
   guestName: string;
+  bookingDate: string;
   checkIn: string;
   checkOut: string;
   nights: number;
@@ -84,6 +86,7 @@ const previewStore = new Map<string, PreviewEntry>();
 const IMPORT_FIELD_KEYWORDS: Record<ImportField, string[]> = {
   platform: ["plataforma", "platform", "canal", "source"],
   guest: ["nombre", "nombre de la persona", "huesped", "hu", "guest"],
+  bookingDate: ["fecha de reserva", "fecha de contratacion", "booking date", "reservation date", "date booked"],
   checkIn: ["entrada", "check-in", "check in", "checkin", "start date", "fecha de inicio", "arrival"],
   checkOut: ["salida", "check-out", "check out", "checkout", "end date", "fecha de finalizacion", "departure"],
   nights: ["noches", "nights"],
@@ -503,6 +506,7 @@ async function parseWorkbookToPayload(
 
     const platformCol = resolveColumnIndex("platform", headerRow, mappingWithDefaults);
     const guestCol = resolveColumnIndex("guest", headerRow, mappingWithDefaults);
+    const bookingDateCol = resolveColumnIndex("bookingDate", headerRow, mappingWithDefaults);
     const checkInCol = resolveColumnIndex("checkIn", headerRow, mappingWithDefaults);
     const checkOutCol = resolveColumnIndex("checkOut", headerRow, mappingWithDefaults);
     const nightsCol = resolveColumnIndex("nights", headerRow, mappingWithDefaults);
@@ -514,6 +518,7 @@ async function parseWorkbookToPayload(
 
     if (platformCol.mappedKey && !resolvedMapping.platform) resolvedMapping.platform = platformCol.mappedKey;
     if (guestCol.mappedKey && !resolvedMapping.guest) resolvedMapping.guest = guestCol.mappedKey;
+    if (bookingDateCol.mappedKey && !resolvedMapping.bookingDate) resolvedMapping.bookingDate = bookingDateCol.mappedKey;
     if (checkInCol.mappedKey && !resolvedMapping.checkIn) resolvedMapping.checkIn = checkInCol.mappedKey;
     if (checkOutCol.mappedKey && !resolvedMapping.checkOut) resolvedMapping.checkOut = checkOutCol.mappedKey;
     if (nightsCol.mappedKey && !resolvedMapping.nights) resolvedMapping.nights = nightsCol.mappedKey;
@@ -526,6 +531,7 @@ async function parseWorkbookToPayload(
     const colIdx = {
       platform: platformCol.index,
       guest: guestCol.index,
+      bookingDate: bookingDateCol.index,
       checkIn: checkInCol.index,
       checkOut: checkOutCol.index,
       nights: nightsCol.index,
@@ -554,6 +560,16 @@ async function parseWorkbookToPayload(
 
       const guestName = normalizeImportedText(row[colIdx.guest]);
       if (!guestName) {
+        payload.reservationsSkipped++;
+        continue;
+      }
+
+      const rawBookingDate = colIdx.bookingDate >= 0 ? row[colIdx.bookingDate] : null;
+      const bookingDate = rawBookingDate == null || String(rawBookingDate).trim() === ""
+        ? new Date().toISOString().slice(0, 10)
+        : parseDateValue(rawBookingDate, "dmy");
+      if (!bookingDate) {
+        payload.errors.push(`Fila ${i + 1} (${sheetName}): fecha de reserva inválida`);
         payload.reservationsSkipped++;
         continue;
       }
@@ -606,6 +622,7 @@ async function parseWorkbookToPayload(
       payload.reservations.push({
         platform: effectivePlatform,
         guestName,
+        bookingDate,
         checkIn,
         checkOut,
         nights,
@@ -709,6 +726,7 @@ async function confirmPayloadImport(payload: ParsedImportPayload) {
       const [inserted] = await db.insert(reservationsTable).values({
         platform: reservation.platform,
         guestName: reservation.guestName,
+        bookingDate: reservation.bookingDate,
         checkIn: reservation.checkIn,
         checkOut: reservation.checkOut,
         nights: reservation.nights,
@@ -840,6 +858,7 @@ router.post("/import/preview/remap", async (req, res) => {
       if (
         key === "platform" ||
         key === "guest" ||
+        key === "bookingDate" ||
         key === "checkIn" ||
         key === "checkOut" ||
         key === "nights" ||

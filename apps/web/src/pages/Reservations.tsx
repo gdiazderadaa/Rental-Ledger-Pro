@@ -14,6 +14,7 @@ import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspa
 import { authFetch } from "@/lib/auth-fetch";
 
 const LONG_STAY_THRESHOLD = 15;
+const OUTPUT_VAT_BOOKING_DATE = "2026-12-01";
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CLEANING_COST_SHORT = 55;
 const CLEANING_COST_LONG = 75;
@@ -21,6 +22,7 @@ const CLEANING_COST_LONG = 75;
 const formSchema = z.object({
   platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
   guestName: z.string().min(1, "Nombre es requerido"),
+  bookingDate: z.string().min(1, "Fecha de reserva requerida"),
   checkIn: z.string().min(1, "Fecha de entrada requerida"),
   checkOut: z.string().min(1, "Fecha de salida requerida"),
   grossAmount: z.coerce.number().min(0),
@@ -143,6 +145,7 @@ interface ImportResult {
 interface ImportPreviewReservation {
   platform: Reservation["platform"];
   guestName: string;
+  bookingDate: string;
   checkIn: string;
   checkOut: string;
   nights: number;
@@ -160,6 +163,7 @@ interface ImportPreviewReservation {
 
 type ImportMappingField =
   | "guest"
+  | "bookingDate"
   | "checkIn"
   | "checkOut"
   | "nights"
@@ -178,6 +182,7 @@ interface ImportColumnOption {
 
 const IMPORT_MAPPING_FIELDS: Array<{ key: ImportMappingField; label: string }> = [
   { key: "guest", label: "Huésped" },
+  { key: "bookingDate", label: "Fecha de reserva" },
   { key: "checkIn", label: "Entrada" },
   { key: "checkOut", label: "Salida" },
   { key: "nights", label: "Noches" },
@@ -352,6 +357,7 @@ function ReservationsTable({
                 <TableCell>
                   <div className="text-sm">{formatDate(r.checkIn)}</div>
                   <div className="text-xs text-muted-foreground">a {formatDate(r.checkOut)} ({r.nights}n)</div>
+                  <div className="text-xs text-muted-foreground">Reservada: {formatDate(r.bookingDate)}</div>
                   {new Date(r.checkIn).getFullYear() !== new Date(r.checkOut).getFullYear() && (
                     <div className="text-xs text-violet-600 font-medium mt-0.5">
                       {new Date(r.checkIn).getFullYear()} → {new Date(r.checkOut).getFullYear()}
@@ -935,6 +941,7 @@ export default function Reservations() {
   const watchedPlatform = useWatch({ control, name: "platform" });
   const watchedGross = useWatch({ control, name: "grossAmount" });
   const watchedGuestPaid = useWatch({ control, name: "guestPaidAmount" });
+  const watchedBookingDate = useWatch({ control, name: "bookingDate" });
   const watchedCleaningCost = useWatch({ control, name: "cleaningCost" });
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
   const watchedCheckOut = useWatch({ control, name: "checkOut" });
@@ -1048,6 +1055,7 @@ export default function Reservations() {
       needsBabyBath: false,
       notes: "",
       guestName: "",
+      bookingDate: new Date().toISOString().slice(0, 10),
       checkIn: "",
       checkOut: "",
     });
@@ -1060,6 +1068,7 @@ export default function Reservations() {
     reset({
       platform: res.platform,
       guestName: res.guestName,
+      bookingDate: res.bookingDate,
       checkIn: res.checkIn,
       checkOut: res.checkOut,
       grossAmount: res.grossAmount,
@@ -1269,6 +1278,17 @@ export default function Reservations() {
   const guestPaidTaxBase = getGuestPaidTaxBase(watchedGuestPaid, watchedGross);
   const applicableIrnr = getApplicableTaxConfig(taxConfigs, "irnr", taxDate);
   const applicableOutputVat = getApplicableTaxConfig(taxConfigs, "output_vat", taxDate);
+  const watchedStayNights = watchedCheckIn && watchedCheckOut
+    ? Math.max(1, Math.round(
+        (new Date(`${watchedCheckOut}T00:00:00Z`).getTime() - new Date(`${watchedCheckIn}T00:00:00Z`).getTime())
+        / (1000 * 60 * 60 * 24),
+      ))
+    : null;
+  const outputVatApplies = Boolean(
+    watchedBookingDate >= OUTPUT_VAT_BOOKING_DATE &&
+    watchedStayNights !== null &&
+    watchedStayNights <= 30,
+  );
   const estimatedTaxes = taxablePlatform
     ? [
         {
@@ -1277,7 +1297,7 @@ export default function Reservations() {
           percentage: applicableIrnr?.percentage ?? currentTaxRate * 100,
           amount: Math.round(guestPaidTaxBase * (applicableIrnr?.percentage ?? currentTaxRate * 100) / 100 * 100) / 100,
         },
-        ...(applicableOutputVat ? [{
+        ...(applicableOutputVat && outputVatApplies ? [{
           key: `output-vat-${applicableOutputVat.effectiveFrom}`,
           concept: applicableOutputVat.concept,
           percentage: applicableOutputVat.percentage,
@@ -1426,6 +1446,11 @@ export default function Reservations() {
           </div>
 
           <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2 col-span-2 sm:col-span-1">
+              <Label>Fecha de reserva</Label>
+              <Input type="date" {...register("bookingDate")} />
+              {errors.bookingDate && <span className="text-xs text-destructive">{errors.bookingDate.message}</span>}
+            </div>
             <div className="space-y-2">
               <Label>Check-In</Label>
               <Input type="date" {...register("checkIn")} />
@@ -1611,6 +1636,7 @@ export default function Reservations() {
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">Puedes cambiar cómo se mapea cada columna del archivo a los campos de la reserva antes de confirmar.</p>
+              <p className="text-xs text-muted-foreground">Si el archivo no incluye la fecha de reserva, se usará la fecha de importación.</p>
               <div className="grid grid-cols-[170px_1fr] items-center gap-2">
                 <span className="text-xs text-muted-foreground">Plataforma</span>
                 <Select

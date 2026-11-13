@@ -1,10 +1,12 @@
 import { pgTable, serial, text, integer, numeric, timestamp, date, boolean } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 export const reservationsTable = pgTable("reservations", {
   id: serial("id").primaryKey(),
   platform: text("platform").notNull(),
   guestName: text("guest_name").notNull(),
+  bookingDate: date("booking_date").notNull().default(sql`CURRENT_DATE`),
   checkIn: date("check_in").notNull(),
   checkOut: date("check_out").notNull(),
   nights: integer("nights").notNull(),
@@ -29,6 +31,7 @@ export const reservationsTable = pgTable("reservations", {
 export const insertReservationSchema = z.object({
   platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
   guestName: z.string().min(1),
+  bookingDate: z.string().optional(),
   checkIn: z.string(),
   checkOut: z.string(),
   grossAmount: z.coerce.number().min(0),

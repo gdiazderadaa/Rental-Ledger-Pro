@@ -6,6 +6,7 @@ export interface Reservation {
   id: number;
   platform: "booking" | "airbnb" | "vrbo" | "private" | "own";
   guestName: string;
+  bookingDate: string;
   checkIn: string;
   checkOut: string;
   nights: number;
@@ -31,6 +32,7 @@ export interface Reservation {
 export interface CreateReservationInput {
   platform: "booking" | "airbnb" | "vrbo" | "private" | "own";
   guestName: string;
+  bookingDate?: string;
   checkIn: string;
   checkOut: string;
   grossAmount: number;
