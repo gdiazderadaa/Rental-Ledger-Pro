@@ -12,12 +12,6 @@ import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
-interface ExpensesConfig {
-  id: number;
-  effectiveFrom: string;
-  monthlyAmount: number;
-}
-
 // ── Previsión de un mes ────────────────────────────────────────────
 const forecastSchema = z.object({
   currentBankBalance: z.coerce.number().min(0, "Debe ser mayor o igual a 0"),
@@ -67,24 +61,22 @@ interface RunwayResult {
   runsOutAt: RunwayMonth | null;
 }
 
-function getExpenseForMonth(configs: ExpensesConfig[], year: number, month: number): number {
-  if (!configs.length) return 0;
-  
-  const targetDate = new Date(year, month - 1, 1);
-  const sorted = [...configs].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-  
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const config = sorted[i];
-    const configDate = new Date(config.effectiveFrom);
-    if (configDate <= targetDate) {
-      return config.monthlyAmount;
-    }
-  }
-  
-  return 0;
+interface ExpenseForecast {
+  total: number;
+  legacyForecast: number;
+  recurringExpenses: number;
+  registeredExpenses: number;
+  cutoff: string | null;
+  legacyModeActive: boolean;
 }
 
-async function fetchRunway(data: RunwayForm & { monthlyExpenses: number }): Promise<RunwayResult> {
+async function fetchExpenseForecast(year: number, month: number): Promise<ExpenseForecast> {
+  const res = await authFetch(`${API_BASE}/api/expense-forecast?year=${year}&month=${month}`);
+  if (!res.ok) throw new Error("No se pudieron calcular los gastos del mes");
+  return res.json();
+}
+
+async function fetchRunway(data: RunwayForm): Promise<RunwayResult> {
   const res = await authFetch(`${API_BASE}/api/runway-forecast`, {
     method: "POST",
     body: JSON.stringify(data),
@@ -93,7 +85,7 @@ async function fetchRunway(data: RunwayForm & { monthlyExpenses: number }): Prom
   return res.json();
 }
 
-async function fetchBalanceForecast(data: ForecastForm & { monthlyExpenses: number }): Promise<ForecastResult> {
+async function fetchBalanceForecast(data: ForecastForm): Promise<ForecastResult> {
   const res = await authFetch(`${API_BASE}/api/balance-forecast`, {
     method: "POST",
     body: JSON.stringify(data),
@@ -106,7 +98,8 @@ async function fetchBalanceForecast(data: ForecastForm & { monthlyExpenses: numb
 export default function Forecast() {
   const [result, setResult] = useState<ForecastResult | null>(null);
   const [runway, setRunway] = useState<RunwayResult | null>(null);
-  const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
+  const [selectedMonthExpense, setSelectedMonthExpense] = useState<ExpenseForecast | null>(null);
+  const [expenseForecastError, setExpenseForecastError] = useState("");
 
   const currentDate = new Date();
 
@@ -124,39 +117,36 @@ export default function Forecast() {
     defaultValues: { currentBankBalance: 0 },
   });
 
-  useEffect(() => {
-    authFetch(`${API_BASE}/api/settings/expenses`)
-      .then((r) => r.json())
-      .then((d) => setExpensesConfig(d))
-      .catch(() => {});
-  }, []);
-
   const balanceMutation = useMutation({ mutationFn: fetchBalanceForecast });
   const runwayMutation = useMutation({ mutationFn: fetchRunway });
 
+  const selectedYear = forecastForm.watch("year");
+  const selectedMonth = forecastForm.watch("month");
+
+  useEffect(() => {
+    let active = true;
+    setExpenseForecastError("");
+    setSelectedMonthExpense(null);
+    fetchExpenseForecast(selectedYear, selectedMonth)
+      .then((forecast) => { if (active) setSelectedMonthExpense(forecast); })
+      .catch((error: unknown) => {
+        if (active) setExpenseForecastError(error instanceof Error ? error.message : "No se pudieron calcular los gastos");
+      });
+    return () => { active = false; };
+  }, [selectedYear, selectedMonth]);
+
   const onForecastSubmit = (data: ForecastForm) => {
-    const monthlyExpenses = getExpenseForMonth(expensesConfig, data.year, data.month);
-    balanceMutation.mutate(
-      { currentBankBalance: data.currentBankBalance, month: data.month, year: data.year, monthlyExpenses },
-      {
-        onSuccess: (res) => {
-          setResult(res);
-        },
-      }
-    );
+    balanceMutation.mutate(data, {
+      onSuccess: setResult,
+    });
   };
 
   const onRunwaySubmit = (data: RunwayForm) => {
-    // Get the average expense from configs or use the first one
-    const avgExpense = expensesConfig.length > 0 
-      ? expensesConfig[expensesConfig.length - 1].monthlyAmount
-      : 0;
-    runwayMutation.mutate({ ...data, monthlyExpenses: avgExpense }, { onSuccess: setRunway });
+    runwayMutation.mutate(data, { onSuccess: setRunway });
   };
 
   const months = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
   const sortedRunwayMonths = runway?.months ? [...runway.months].sort((a, b) => a.year - b.year || a.month - b.month) : [];
-  const selectedMonthExpense = getExpenseForMonth(expensesConfig, forecastForm.watch("year"), forecastForm.watch("month"));
 
   return (
     <Layout>
@@ -202,8 +192,11 @@ export default function Forecast() {
               </div>
               <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900">
                 <p className="text-sm text-blue-900 dark:text-blue-300">
-                  <span className="font-semibold">Gastos para {months[forecastForm.watch("month") - 1]} {forecastForm.watch("year")}:</span> {formatCurrency(selectedMonthExpense)}
+                  <span className="font-semibold">Gastos para {months[selectedMonth - 1]} {selectedYear}:</span> {selectedMonthExpense ? formatCurrency(selectedMonthExpense.total) : "Calculando..."}
                 </p>
+                {selectedMonthExpense?.legacyModeActive && <p className="mt-1 text-xs text-blue-800/70 dark:text-blue-400/70">Incluye la previsión mensual anterior. Los nuevos gastos se incorporarán después de finalizarla.</p>}
+                {selectedMonthExpense?.cutoff && <p className="mt-1 text-xs text-blue-800/70 dark:text-blue-400/70">Desde {selectedMonthExpense.cutoff} se proyectan gastos recurrentes y gastos registrados, sin sumar la previsión anterior.</p>}
+                {expenseForecastError && <p role="alert" className="mt-1 text-xs text-destructive">{expenseForecastError}</p>}
               </div>
               <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={balanceMutation.isPending}>
                 Calcular Previsión <ArrowRight size={20} />
@@ -292,9 +285,9 @@ export default function Forecast() {
                 </div>
                 <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-200 dark:border-blue-900">
                   <p className="text-sm text-blue-900 dark:text-blue-300">
-                    <span className="font-semibold">Gastos mensuales:</span> {formatCurrency(expensesConfig.length > 0 ? expensesConfig[expensesConfig.length - 1].monthlyAmount : 0)}
+                    <span className="font-semibold">Gastos mensuales:</span> {formatCurrency(runway?.monthlyExpenses ?? 0)}
                   </p>
-                  <p className="text-xs text-blue-800/70 dark:text-blue-400/70 mt-1">Según la última configuración de períodos</p>
+                  <p className="text-xs text-blue-800/70 dark:text-blue-400/70 mt-1">Según los gastos recurrentes activos</p>
                 </div>
                 <Button type="submit" className="w-full h-14 text-lg gap-2 mt-2" disabled={runwayMutation.isPending}>
                   Ver proyección mes a mes <ArrowRight size={20} />

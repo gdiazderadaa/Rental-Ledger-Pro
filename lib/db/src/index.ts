@@ -1,4 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
+export { and, asc, desc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import pg from "pg";
 import * as schema from "./schema";
 import fs from "fs";

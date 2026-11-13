@@ -13,9 +13,6 @@ import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 import { authFetch } from "@/lib/auth-fetch";
 
-const BOOKING_COMMISSIONS_VAT_RATE = 0.21; // IVA sobre las comisiones de Booking
-const BOOKING_COMMISSION_RATE = 0.15; // Comisión de Booking
-const BOOKING_PAYMENT_FEE_RATE = 0.013; // Comisión de pago de Booking
 const LONG_STAY_THRESHOLD = 15;
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const CLEANING_COST_SHORT = 55;
@@ -28,6 +25,10 @@ const formSchema = z.object({
   checkOut: z.string().min(1, "Fecha de salida requerida"),
   grossAmount: z.coerce.number().min(0),
   bookingGrossAmount: z.coerce.number().min(0).optional(),
+  guestPaidAmount: z.preprocess(
+    (value) => value === "" || value == null ? undefined : value,
+    z.coerce.number().min(0).optional(),
+  ),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
   guestsCount: z.coerce.number().int().min(1, "Mínimo 1 persona"),
@@ -39,7 +40,96 @@ const formSchema = z.object({
   notes: z.string().optional(),
 });
 
-type FormData = z.infer<typeof formSchema> & { bookingGrossAmount?: number };
+type FormData = z.infer<typeof formSchema>;
+
+type CommissionPlatform = "booking" | "airbnb" | "vrbo";
+
+interface PlatformCommissionConfig {
+  platform: CommissionPlatform;
+  commissionPercentage: number;
+  paymentFeePercentage: number;
+  commissionVatPercentage: number;
+}
+
+const DEFAULT_PLATFORM_COMMISSIONS: PlatformCommissionConfig[] = [
+  { platform: "booking", commissionPercentage: 15, paymentFeePercentage: 1.3, commissionVatPercentage: 21 },
+  { platform: "airbnb", commissionPercentage: 15.5, paymentFeePercentage: 0, commissionVatPercentage: 0 },
+  { platform: "vrbo", commissionPercentage: 12, paymentFeePercentage: 0, commissionVatPercentage: 0 },
+];
+
+function calculateReceivedAmount(
+  platform: Reservation["platform"],
+  guestPaidAmount: number,
+  commissionConfigs: PlatformCommissionConfig[],
+) {
+  if (platform === "own") return 0;
+  if (platform === "private") return guestPaidAmount;
+  const commissionTotal = calculatePlatformCommissionBreakdown(platform, guestPaidAmount, commissionConfigs)
+    .reduce((total, fee) => total + fee.amount, 0);
+  return Math.round((guestPaidAmount - commissionTotal) * 100) / 100;
+}
+
+function calculatePlatformCommissionBreakdown(
+  platform: Reservation["platform"],
+  guestPaidAmount: number,
+  commissionConfigs: PlatformCommissionConfig[],
+) {
+  if (platform === "private" || platform === "own") return [];
+  const config = commissionConfigs.find((item) => item.platform === platform);
+  if (!config) return [];
+
+  const commission = guestPaidAmount * config.commissionPercentage / 100;
+  const paymentFee = guestPaidAmount * config.paymentFeePercentage / 100;
+  const commissionVat = (commission + paymentFee) * config.commissionVatPercentage / 100;
+  return [
+    ...(config.commissionPercentage > 0
+      ? [{
+          key: "commission",
+          concept: `Comisión ${platformLabel(platform)}`,
+          percentage: config.commissionPercentage,
+          amount: Math.round(commission * 100) / 100,
+        }]
+      : []),
+    ...(config.paymentFeePercentage > 0
+      ? [{
+          key: "payment",
+          concept: "Cargo de pago",
+          percentage: config.paymentFeePercentage,
+          amount: Math.round(paymentFee * 100) / 100,
+        }]
+      : []),
+    ...(config.commissionVatPercentage > 0
+      ? [{
+          key: "commission-vat",
+          concept: "IVA sobre cargos",
+          percentage: config.commissionVatPercentage,
+          amount: Math.round(commissionVat * 100) / 100,
+        }]
+      : []),
+  ];
+}
+
+interface ReservationTaxConfig {
+  taxType: "irnr" | "output_vat";
+  concept: string;
+  percentage: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}
+
+function getApplicableTaxConfig(
+  taxConfigs: ReservationTaxConfig[],
+  taxType: ReservationTaxConfig["taxType"],
+  date?: string,
+) {
+  return taxConfigs
+    .filter((tax) =>
+      tax.taxType === taxType &&
+      (!date || tax.effectiveFrom <= date) &&
+      (!date || !tax.effectiveTo || tax.effectiveTo >= date),
+    )
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+}
 
 interface ImportResult {
   message: string;
@@ -157,10 +247,30 @@ function platformLabel(platform: string) {
   return platform.charAt(0).toUpperCase() + platform.slice(1);
 }
 
-interface SectionTotals { gross: number; vat: number; net: number; cleaning: number; profit: number; }
+interface SectionTotals { gross: number; irnr: number; taxes: number; net: number; cleaning: number; profit: number; }
 
 function displayedGrossAmount(r: Reservation) {
   return r.platform === "booking" && r.bookingGrossAmount !== undefined ? r.bookingGrossAmount : r.grossAmount;
+}
+
+function getGuestPaidTaxBase(guestPaid: unknown, gross: unknown) {
+  if (guestPaid === "" || guestPaid == null) return Number(gross) || 0;
+  return Number(guestPaid) || 0;
+}
+
+function hasGuestPaidAmount(value: unknown) {
+  return value !== undefined && value !== null && value !== "";
+}
+
+function getReservationTaxDate(platform: Reservation["platform"], checkIn: string, checkOut: string) {
+  const date = new Date(`${platform === "booking" ? checkOut : checkIn}T00:00:00Z`);
+  let businessDays = platform === "booking" ? 3 : 1;
+  while (businessDays > 0) {
+    date.setUTCDate(date.getUTCDate() + 1);
+    const day = date.getUTCDay();
+    if (day !== 0 && day !== 6) businessDays--;
+  }
+  return date.toISOString().slice(0, 10);
 }
 
 function profitPercentage(profitAmount: number, grossAmount: number) {
@@ -215,8 +325,10 @@ function ReservationsTable({
               <TableHead>Plataforma</TableHead>
               <TableHead>Huésped</TableHead>
               <TableHead>Fechas</TableHead>
+              <TableHead className="text-right">Pagado huésped</TableHead>
               <TableHead className="text-right">Bruto</TableHead>
-              <TableHead className="text-right text-destructive/80">IVA</TableHead>
+              <TableHead className="text-right text-destructive/80">IRNR</TableHead>
+              <TableHead className="text-right">Impuestos</TableHead>
               <TableHead className="text-right">Neto</TableHead>
               <TableHead className="text-right text-orange-600">Limpieza</TableHead>
               <TableHead className="text-right font-bold">Beneficio</TableHead>
@@ -246,9 +358,15 @@ function ReservationsTable({
                     </div>
                   )}
                 </TableCell>
+                <TableCell className="text-right text-muted-foreground">
+                  {r.guestPaidAmount !== undefined ? formatCurrency(r.guestPaidAmount) : <span className="text-muted-foreground">—</span>}
+                </TableCell>
                 <TableCell className="text-right text-muted-foreground">{formatCurrency(displayedGrossAmount(r))}</TableCell>
                 <TableCell className="text-right text-destructive text-sm">
                   {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
+                </TableCell>
+                <TableCell className="text-right text-destructive text-sm">
+                  {r.taxesAmount ? `-${formatCurrency(r.taxesAmount)}` : <span className="text-muted-foreground">—</span>}
                 </TableCell>
                 <TableCell className="text-right">{formatCurrency(r.netAmount)}</TableCell>
                 <TableCell className="text-right text-orange-600 text-sm">
@@ -268,7 +386,8 @@ function ReservationsTable({
       </div>
       <div className="border-t bg-muted/20 px-4 py-2.5 flex flex-wrap gap-4 justify-end text-xs">
         <span className="text-muted-foreground">Bruto: <strong className="text-foreground">{formatCurrency(totals.gross)}</strong></span>
-        <span className="text-muted-foreground">IVA: <strong className="text-destructive">-{formatCurrency(totals.vat)}</strong></span>
+        <span className="text-muted-foreground">IRNR: <strong className="text-destructive">-{formatCurrency(totals.irnr)}</strong></span>
+        <span className="text-muted-foreground">Impuestos: <strong className="text-destructive">-{formatCurrency(totals.taxes)}</strong></span>
         <span className="text-muted-foreground">Neto: <strong className="text-foreground">{formatCurrency(totals.net)}</strong></span>
         <span className="text-muted-foreground">Limpieza: <strong className="text-orange-600">-{formatCurrency(totals.cleaning)}</strong></span>
         <span className="text-muted-foreground">Beneficio: <strong className={`text-sm ${future ? "text-blue-600" : "text-primary"}`}>{formatCurrency(totals.profit)}</strong> <span className="font-normal text-muted-foreground">({profitPercentage(totals.profit, totals.gross).toFixed(1)}%)</span></span>
@@ -794,6 +913,8 @@ export default function Reservations() {
   const [remappingImport, setRemappingImport] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [currentTaxRate, setCurrentTaxRate] = useState(0.24);
+  const [taxConfigs, setTaxConfigs] = useState<ReservationTaxConfig[]>([]);
+  const [platformCommissionConfigs, setPlatformCommissionConfigs] = useState(DEFAULT_PLATFORM_COMMISSIONS);
 
   const { register, handleSubmit, reset, setValue, control, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(formSchema),
@@ -813,55 +934,75 @@ export default function Reservations() {
 
   const watchedPlatform = useWatch({ control, name: "platform" });
   const watchedGross = useWatch({ control, name: "grossAmount" });
-  const watchedBookingGross = useWatch({ control, name: "bookingGrossAmount" });
+  const watchedGuestPaid = useWatch({ control, name: "guestPaidAmount" });
+  const watchedCleaningCost = useWatch({ control, name: "cleaningCost" });
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
   const watchedCheckOut = useWatch({ control, name: "checkOut" });
+  const taxDate = watchedCheckIn && watchedCheckOut
+    ? getReservationTaxDate(watchedPlatform, watchedCheckIn, watchedCheckOut)
+    : watchedCheckIn;
 
-  // Load applicable tax rate based on check-in date
   useEffect(() => {
-    const loadTaxRate = async () => {
-      if (watchedCheckIn) {
-        try {
-          const res = await authFetch(`${API_BASE}/api/settings/taxes`);
-          if (res.ok) {
-            const taxes = await res.json();
-            const applicableTax = taxes.find((t: any) => {
-              const effectiveFrom = new Date(t.effectiveFrom);
-              const effectiveTo = t.effectiveTo ? new Date(t.effectiveTo) : null;
-              const checkInDate = new Date(watchedCheckIn);
-              return checkInDate >= effectiveFrom && (!effectiveTo || checkInDate <= effectiveTo);
-            });
-            setCurrentTaxRate(applicableTax ? applicableTax.percentage / 100 : 0.24);
-          }
-        } catch (err) {
-          console.error(err);
-          setCurrentTaxRate(0.24);
+    let active = true;
+    authFetch(`${API_BASE}/api/settings/taxes`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`No se pudieron cargar los impuestos (${res.status})`);
+        const taxes: unknown = await res.json();
+        if (!Array.isArray(taxes)) throw new Error("La respuesta de impuestos no es válida");
+        if (active) setTaxConfigs(taxes as ReservationTaxConfig[]);
+      })
+      .catch((err) => console.error(err));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    authFetch(`${API_BASE}/api/settings/platform-commissions`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`No se pudieron cargar las comisiones (${res.status})`);
+        const configs: unknown = await res.json();
+        if (!Array.isArray(configs)) throw new Error("La respuesta de comisiones no es válida");
+        if (active) {
+          setPlatformCommissionConfigs(DEFAULT_PLATFORM_COMMISSIONS.map((defaults) => ({
+            ...defaults,
+            ...(configs as PlatformCommissionConfig[]).find((config) => config.platform === defaults.platform),
+          })));
         }
-      }
-    };
-    loadTaxRate();
-  }, [watchedCheckIn]);
+      })
+      .catch((err) => console.error(err));
+    return () => { active = false; };
+  }, []);
+
+  // Load applicable IRNR based on check-in date.
+  useEffect(() => {
+    const applicableTax = getApplicableTaxConfig(taxConfigs, "irnr", taxDate);
+    setCurrentTaxRate(applicableTax ? applicableTax.percentage / 100 : 0.24);
+  }, [taxConfigs, taxDate]);
+
+  const guestPaidAmountProvided = hasGuestPaidAmount(watchedGuestPaid);
+  const receivedAmountPreview = guestPaidAmountProvided
+    ? calculateReceivedAmount(watchedPlatform, Number(watchedGuestPaid) || 0, platformCommissionConfigs)
+    : Number(watchedGross) || 0;
 
   useEffect(() => {
-    const bookingGross = Number(watchedBookingGross) || 0;
-    if (watchedPlatform === "booking" && bookingGross > 0) {
-      // 1) calcular comisiones sobre el bruto de Booking
-      const paymentFee = bookingGross * BOOKING_PAYMENT_FEE_RATE;
-      const bookingFee = bookingGross * BOOKING_COMMISSION_RATE;
-      const vatOnFees = (paymentFee + bookingFee) * BOOKING_COMMISSIONS_VAT_RATE;
-      const bookingNet = bookingGross - paymentFee - bookingFee - vatOnFees;
-      setValue("grossAmount", parseFloat(bookingNet.toFixed(2)));
+    if (watchedPlatform === "own") {
+      setValue("grossAmount", 0);
+    } else if (guestPaidAmountProvided) {
+      setValue(
+        "grossAmount",
+        calculateReceivedAmount(watchedPlatform, Number(watchedGuestPaid) || 0, platformCommissionConfigs),
+      );
     }
-  }, [watchedBookingGross, watchedPlatform, setValue]);
+  }, [watchedPlatform, watchedGuestPaid, guestPaidAmountProvided, platformCommissionConfigs, setValue]);
 
   useEffect(() => {
-    const gross = Number(watchedGross) || 0;
+    const guestPaid = getGuestPaidTaxBase(watchedGuestPaid, watchedGross);
     if (watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo") {
-      setValue("platformFee", parseFloat((gross * currentTaxRate).toFixed(2)));
+      setValue("platformFee", parseFloat((guestPaid * currentTaxRate).toFixed(2)));
     } else {
       setValue("platformFee", 0);
     }
-  }, [watchedGross, watchedPlatform, currentTaxRate, setValue]);
+  }, [watchedGross, watchedGuestPaid, watchedPlatform, currentTaxRate, setValue]);
 
   useEffect(() => {
     // Auto-calculate cleaning cost for future stays
@@ -901,6 +1042,7 @@ export default function Reservations() {
       guestsCount: 1,
       childrenCount: 0,
       babiesCount: 0,
+      guestPaidAmount: undefined,
       needsCrib: false,
       needsHighChair: false,
       needsBabyBath: false,
@@ -908,7 +1050,6 @@ export default function Reservations() {
       guestName: "",
       checkIn: "",
       checkOut: "",
-      bookingGrossAmount: undefined,
     });
     setDialogOpen(true);
   };
@@ -923,6 +1064,7 @@ export default function Reservations() {
       checkOut: res.checkOut,
       grossAmount: res.grossAmount,
       bookingGrossAmount: res.bookingGrossAmount,
+      guestPaidAmount: res.guestPaidAmount,
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
       guestsCount: res.guestsCount,
@@ -938,6 +1080,16 @@ export default function Reservations() {
 
   const onSubmit = (data: FormData) => {
     setSaveError(null);
+    if (!editingId && data.platform !== "own" && data.guestPaidAmount === undefined) {
+      setSaveError("Indica el total pagado por el huésped para calcular el bruto recibido.");
+      return;
+    }
+    const reservationData = {
+      ...data,
+      grossAmount: data.guestPaidAmount !== undefined
+        ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs)
+        : data.grossAmount,
+    };
     const callbacks = {
       onSuccess: (savedReservation: Reservation) => {
         queryClient.setQueryData<Reservation[]>(getListReservationsQueryKey({ year }), (current) => {
@@ -957,9 +1109,9 @@ export default function Reservations() {
       onError: () => setSaveError("Error al guardar. Comprueba los datos e inténtalo de nuevo."),
     };
     if (editingId) {
-      updateMut.mutate({ id: editingId, ...data }, callbacks);
+      updateMut.mutate({ id: editingId, ...reservationData }, callbacks);
     } else {
-      createMut.mutate(data, callbacks);
+      createMut.mutate(reservationData, callbacks);
     }
   };
 
@@ -1103,7 +1255,8 @@ export default function Reservations() {
     const totalNet = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
       gross: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
-      vat: financial.reduce((s, r) => s + r.platformFee, 0),
+      irnr: financial.reduce((s, r) => s + r.platformFee, 0),
+      taxes: financial.reduce((s, r) => s + (r.taxesAmount ?? 0), 0),
       net: totalNet,
       cleaning: totalCleaning,
       profit: totalNet - totalCleaning,
@@ -1112,6 +1265,35 @@ export default function Reservations() {
 
   const pastTotals = sectionTotals(pastRes);
   const futureTotals = sectionTotals(futureRes);
+  const taxablePlatform = watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo";
+  const guestPaidTaxBase = getGuestPaidTaxBase(watchedGuestPaid, watchedGross);
+  const applicableIrnr = getApplicableTaxConfig(taxConfigs, "irnr", taxDate);
+  const applicableOutputVat = getApplicableTaxConfig(taxConfigs, "output_vat", taxDate);
+  const estimatedTaxes = taxablePlatform
+    ? [
+        {
+          key: `irnr-${applicableIrnr?.effectiveFrom ?? "default"}`,
+          concept: applicableIrnr?.concept ?? "IRNR",
+          percentage: applicableIrnr?.percentage ?? currentTaxRate * 100,
+          amount: Math.round(guestPaidTaxBase * (applicableIrnr?.percentage ?? currentTaxRate * 100) / 100 * 100) / 100,
+        },
+        ...(applicableOutputVat ? [{
+          key: `output-vat-${applicableOutputVat.effectiveFrom}`,
+          concept: applicableOutputVat.concept,
+          percentage: applicableOutputVat.percentage,
+          amount: Math.round((guestPaidTaxBase * applicableOutputVat.percentage / (100 + applicableOutputVat.percentage)) * 100) / 100,
+        }] : []),
+      ]
+    : [];
+  const totalEstimatedTaxes = estimatedTaxes.reduce((total, tax) => total + tax.amount, 0);
+  const estimatedCommissions = calculatePlatformCommissionBreakdown(
+    watchedPlatform,
+    getGuestPaidTaxBase(watchedGuestPaid, watchedGross),
+    platformCommissionConfigs,
+  );
+  const totalEstimatedCommissions = estimatedCommissions.reduce((total, commission) => total + commission.amount, 0);
+  const estimatedNet = Math.round((guestPaidTaxBase - totalEstimatedCommissions - totalEstimatedTaxes) * 100) / 100;
+  const estimatedBenefit = Math.round((estimatedNet - (Number(watchedCleaningCost) || 0)) * 100) / 100;
 
   return (
     <Layout>
@@ -1270,9 +1452,9 @@ export default function Reservations() {
               <Input type="number" min={0} step={1} {...register("babiesCount")} />
               {errors.babiesCount && <span className="text-xs text-destructive">{errors.babiesCount.message}</span>}
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2 sm:col-span-3">
               <Label>Equipamiento bebé</Label>
-              <div className="grid grid-cols-1 gap-2 text-sm rounded-lg border border-border/60 p-2.5 bg-background">
+              <div className="flex flex-nowrap items-center gap-x-4 text-sm rounded-lg border border-border/60 p-2.5 bg-background">
                 <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsCrib")} /> Cuna</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsHighChair")} /> Trona</label>
                 <label className="inline-flex items-center gap-2"><input type="checkbox" {...register("needsBabyBath")} /> Bañera de bebé</label>
@@ -1286,38 +1468,60 @@ export default function Reservations() {
                 Visita propia — sin ingresos de alquiler. Solo se registra el coste de limpieza.
               </p>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                {watchedPlatform === "booking" && (
-                  <div className="space-y-2">
-                    <Label>Bruto Booking (€)</Label>
-                    <Input type="number" step="0.01" {...register("bookingGrossAmount")} />
-                    <p className="text-xs text-muted-foreground">
-                      Si lo rellenas, se calculará el bruto que recibes tras restar 15% de comisión, 1.3% de pago y 21% de IVA sobre las comisiones.
-                    </p>
-                  </div>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Total pagado por huésped (€)</Label>
+                  <Input type="number" step="0.01" min="0" {...register("guestPaidAmount")} />
+                  <p className="text-xs text-muted-foreground">
+                    Se usa para calcular automáticamente el bruto recibido y los impuestos.
+                  </p>
+                </div>
+                <div className="flex items-center justify-between rounded-md border bg-background px-3 py-2">
+                  <span className="text-sm text-muted-foreground">Bruto recibido estimado</span>
+                  <span className="font-semibold">{formatCurrency(receivedAmountPreview)}</span>
+                </div>
+              </div>
+            )}
+            {watchedPlatform !== "own" && (
+              <div className="space-y-1 border-t border-border/40 pt-2 text-xs text-muted-foreground">
+                <p className="font-medium text-foreground">Comisiones estimadas</p>
+                {estimatedCommissions.length > 0 ? (
+                  <>
+                    {estimatedCommissions.map((commission) => (
+                      <div key={commission.key} className="flex justify-between gap-4">
+                        <span>{commission.concept} ({commission.percentage.toLocaleString("es-ES", { maximumFractionDigits: 2 })} %)</span>
+                        <span>-{formatCurrency(commission.amount)}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-4 border-t border-border/40 pt-1 font-semibold text-foreground">
+                      <span>Total comisiones</span>
+                      <span>-{formatCurrency(totalEstimatedCommissions)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <p>No hay comisiones de plataforma aplicables.</p>
                 )}
-                <div className="space-y-2">
-                  <Label>Precio Bruto (€)</Label>
-                  <Input type="number" step="0.01" {...register("grossAmount")} />
-                </div>
-                <div className="space-y-2">
-                  <Label>
-                    IVA (24%) (€)
-                    {(watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo") && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal">auto-calculado</span>
-                    )}
-                    {watchedPlatform === "private" && (
-                      <span className="ml-2 text-xs text-muted-foreground font-normal">no aplica</span>
-                    )}
-                  </Label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    {...register("platformFee")}
-                    readOnly={watchedPlatform === "booking" || watchedPlatform === "airbnb" || watchedPlatform === "vrbo"}
-                    className={watchedPlatform !== "private" ? "bg-muted/50 text-muted-foreground" : ""}
-                  />
-                </div>
+              </div>
+            )}
+            {watchedPlatform !== "own" && (
+              <div className="space-y-1 border-t border-border/40 pt-2 text-xs text-muted-foreground">
+                <p className="font-medium text-foreground">Impuestos estimados</p>
+                {estimatedTaxes.length > 0 ? (
+                  <>
+                    {estimatedTaxes.map((tax) => (
+                      <div key={tax.key} className="flex justify-between gap-4">
+                        <span>{tax.concept} ({tax.percentage.toLocaleString("es-ES", { maximumFractionDigits: 2 })} %)</span>
+                        <span>-{formatCurrency(tax.amount)}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between gap-4 border-t border-border/40 pt-1 font-semibold text-foreground">
+                      <span>Total impuestos</span>
+                      <span>-{formatCurrency(totalEstimatedTaxes)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <p>No hay impuestos aplicables para esta plataforma.</p>
+                )}
               </div>
             )}
             <div className="space-y-2">
@@ -1325,8 +1529,31 @@ export default function Reservations() {
               <Input type="number" step="0.01" {...register("cleaningCost")} />
             </div>
             {watchedPlatform !== "own" && (
-              <div className="pt-1 text-xs text-muted-foreground border-t border-border/40">
-                Beneficio estimado: Bruto − IVA − Limpieza
+              <div className="space-y-1 border-t border-border/40 pt-2 text-xs text-muted-foreground">
+                <div className="flex justify-between gap-4">
+                  <span>Total pagado por huésped</span>
+                  <span>{formatCurrency(guestPaidTaxBase)}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>− Comisiones</span>
+                  <span>−{formatCurrency(totalEstimatedCommissions)}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>− Impuestos</span>
+                  <span>−{formatCurrency(totalEstimatedTaxes)}</span>
+                </div>
+                <div className="flex justify-between gap-4 border-t border-border/40 pt-1 font-semibold text-foreground">
+                  <span>= Neto estimado</span>
+                  <span>{formatCurrency(estimatedNet)}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>− Limpieza</span>
+                  <span>−{formatCurrency(Number(watchedCleaningCost) || 0)}</span>
+                </div>
+                <div className="flex justify-between gap-4 border-t border-border/40 pt-1 font-bold text-foreground">
+                  <span>= Beneficio estimado</span>
+                  <span>{formatCurrency(estimatedBenefit)}</span>
+                </div>
               </div>
             )}
           </div>
@@ -1433,7 +1660,7 @@ export default function Reservations() {
                     <TableHead>Salida</TableHead>
                     <TableHead className="text-right">Noches</TableHead>
                     <TableHead className="text-right">Bruto</TableHead>
-                    <TableHead className="text-right">IVA</TableHead>
+                    <TableHead className="text-right">IRNR</TableHead>
                     <TableHead className="text-right">Neto</TableHead>
                     <TableHead className="text-right">Limpieza</TableHead>
                     <TableHead className="text-right">Año</TableHead>

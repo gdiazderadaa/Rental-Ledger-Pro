@@ -1,14 +1,35 @@
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { reservationsTable, insertReservationSchema, cleaningsTable, withdrawalsTable, pricingConfigTable, expensesConfigTable } from "@workspace/db";
-import { and, desc, eq, or, sql } from "drizzle-orm";
+import {
+  reservationsTable,
+  insertReservationSchema,
+  cleaningsTable,
+  withdrawalsTable,
+  pricingConfigTable,
+  expensesConfigTable,
+  expensesTable,
+  taxConfigTable,
+  platformCommissionConfigTable,
+  recurringExpensesTable,
+  recurringExpenseAmountsTable,
+  and,
+  desc,
+  eq,
+  gte,
+  lte,
+  or,
+  sql,
+} from "@workspace/db";
 import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
 
 const router: IRouter = Router();
 const DEFAULT_CLEANER_NAME = "Nevi";
 
-function mapReservation(r: typeof reservationsTable.$inferSelect) {
+function mapReservation(
+  r: typeof reservationsTable.$inferSelect,
+  taxConfigs: (typeof taxConfigTable.$inferSelect)[] = [],
+) {
   return {
     id: r.id,
     platform: r.platform,
@@ -18,6 +39,8 @@ function mapReservation(r: typeof reservationsTable.$inferSelect) {
     nights: r.nights,
     grossAmount: parseFloat(r.grossAmount),
     bookingGrossAmount: r.bookingGrossAmount !== null && r.bookingGrossAmount !== undefined ? parseFloat(r.bookingGrossAmount) : undefined,
+    guestPaidAmount: r.guestPaidAmount !== null && r.guestPaidAmount !== undefined ? parseFloat(r.guestPaidAmount) : undefined,
+    taxesAmount: getReservationTaxesAmount(r, taxConfigs),
     platformFee: parseFloat(r.platformFee),
     netAmount: parseFloat(r.netAmount),
     cleaningCost: parseFloat(r.cleaningCost),
@@ -70,6 +93,82 @@ function accountingDateForReservation(platform: string, checkIn: string, checkOu
   return nextBusinessDay(inDate);
 }
 
+function getApplicableTax(
+  taxConfigs: (typeof taxConfigTable.$inferSelect)[],
+  taxType: "irnr" | "output_vat",
+  date: string,
+) {
+  return taxConfigs
+    .filter((config) =>
+      config.taxType === taxType &&
+      config.effectiveFrom <= date &&
+      (!config.effectiveTo || config.effectiveTo >= date),
+    )
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+}
+
+function getReservationTaxesAmount(
+  reservation: typeof reservationsTable.$inferSelect,
+  taxConfigs: (typeof taxConfigTable.$inferSelect)[],
+) {
+  return getReservationTaxesBreakdown(reservation, taxConfigs)
+    .reduce((total, tax) => total + tax.amount, 0);
+}
+
+function getReservationTaxesBreakdown(
+  reservation: typeof reservationsTable.$inferSelect,
+  taxConfigs: (typeof taxConfigTable.$inferSelect)[],
+) {
+  if (!["booking", "airbnb", "vrbo"].includes(reservation.platform)) return [];
+
+  const date = accountingDateForReservation(reservation.platform, reservation.checkIn, reservation.checkOut)
+    .toISOString()
+    .slice(0, 10);
+  const base = Number(reservation.guestPaidAmount ?? reservation.grossAmount);
+  const irnr = getApplicableTax(taxConfigs, "irnr", date);
+  const outputVat = getApplicableTax(taxConfigs, "output_vat", date);
+  const irnrRate = irnr ? Number(irnr.percentage) / 100 : 0.24;
+  const outputVatRate = outputVat ? Number(outputVat.percentage) : 0;
+  const irnrAmount = Math.round(base * irnrRate * 100) / 100;
+  const outputVatAmount = outputVatRate > 0
+    ? Math.round((base * outputVatRate / (100 + outputVatRate)) * 100) / 100
+    : 0;
+
+  return [
+    { id: irnr?.id ?? null, taxType: "irnr" as const, concept: irnr?.concept ?? "IRNR", amount: irnrAmount },
+    ...(outputVat && outputVatAmount > 0
+      ? [{ id: outputVat.id, taxType: "output_vat" as const, concept: outputVat.concept, amount: outputVatAmount }]
+      : []),
+  ];
+}
+
+const defaultPlatformCommissions = {
+  booking: { commissionPercentage: 15, paymentFeePercentage: 1.3, commissionVatPercentage: 21 },
+  airbnb: { commissionPercentage: 15.5, paymentFeePercentage: 0, commissionVatPercentage: 0 },
+  vrbo: { commissionPercentage: 12, paymentFeePercentage: 0, commissionVatPercentage: 0 },
+};
+
+async function calculateReceivedAmount(platform: string, guestPaidAmount: number) {
+  if (platform === "own") return 0;
+  if (platform === "private") return guestPaidAmount;
+  if (!(platform in defaultPlatformCommissions)) return guestPaidAmount;
+
+  const [config] = await db.select()
+    .from(platformCommissionConfigTable)
+    .where(eq(platformCommissionConfigTable.platform, platform));
+  const defaults = defaultPlatformCommissions[platform as keyof typeof defaultPlatformCommissions];
+  const commissionPercentage = Number(config?.commissionPercentage ?? defaults.commissionPercentage);
+  const paymentFeePercentage = Number(config?.paymentFeePercentage ?? defaults.paymentFeePercentage);
+  const commissionVatPercentage = Number(config?.commissionVatPercentage ?? defaults.commissionVatPercentage);
+  const commission = guestPaidAmount * commissionPercentage / 100;
+  const paymentFee = guestPaidAmount * paymentFeePercentage / 100;
+  const commissionVat = (commission + paymentFee) * commissionVatPercentage / 100;
+  const totalDeductions = Math.round(commission * 100) / 100
+    + Math.round(paymentFee * 100) / 100
+    + Math.round(commissionVat * 100) / 100;
+  return Math.round((guestPaidAmount - totalDeductions) * 100) / 100;
+}
+
 async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
   const today = new Date().toISOString().split("T")[0];
   if (checkOut > today) return;
@@ -113,8 +212,9 @@ router.get("/reservations", async (req, res) => {
   const rows = await db.select().from(reservationsTable)
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(reservationsTable.checkIn);
+  const taxConfigs = await db.select().from(taxConfigTable);
 
-  res.json(rows.map(mapReservation));
+  res.json(rows.map((row) => mapReservation(row, taxConfigs)));
 });
 
 router.post("/reservations", async (req, res) => {
@@ -126,8 +226,11 @@ router.post("/reservations", async (req, res) => {
 
   const data = parsed.data;
   const nights = calcNights(data.checkIn, data.checkOut);
+  const grossAmount = data.guestPaidAmount !== undefined
+    ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
+    : data.grossAmount;
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
-  const netAmount = data.grossAmount - platformFee;
+  const netAmount = grossAmount - platformFee;
   const guestsCount = data.guestsCount ?? 1;
   const childrenCount = data.childrenCount ?? 0;
   const babiesCount = data.babiesCount ?? 0;
@@ -145,8 +248,9 @@ router.post("/reservations", async (req, res) => {
     checkOut: data.checkOut,
     nights,
     netAmount: netAmount.toString(),
-    grossAmount: data.grossAmount.toString(),
+    grossAmount: grossAmount.toString(),
     bookingGrossAmount: data.bookingGrossAmount !== undefined ? data.bookingGrossAmount.toString() : null,
+    guestPaidAmount: data.guestPaidAmount !== undefined ? data.guestPaidAmount.toString() : null,
     platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
     guestsCount,
@@ -162,7 +266,8 @@ router.post("/reservations", async (req, res) => {
 
   await autoCreateCleaning(row.id, row.checkOut, row.nights);
 
-  res.status(201).json(mapReservation(row));
+  const taxConfigs = await db.select().from(taxConfigTable);
+  res.status(201).json(mapReservation(row, taxConfigs));
 });
 
 router.put("/reservations/:id", async (req, res) => {
@@ -181,8 +286,11 @@ router.put("/reservations/:id", async (req, res) => {
 
   const data = parsed.data;
   const nights = calcNights(data.checkIn, data.checkOut);
+  const grossAmount = data.guestPaidAmount !== undefined
+    ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
+    : data.grossAmount;
   const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
-  const netAmount = data.grossAmount - platformFee;
+  const netAmount = grossAmount - platformFee;
   const guestsCount = data.guestsCount ?? existing.guestsCount ?? 1;
   const childrenCount = data.childrenCount ?? existing.childrenCount ?? 0;
   const babiesCount = data.babiesCount ?? existing.babiesCount ?? 0;
@@ -200,8 +308,9 @@ router.put("/reservations/:id", async (req, res) => {
     checkOut: data.checkOut,
     nights,
     netAmount: netAmount.toString(),
-    grossAmount: data.grossAmount.toString(),
+    grossAmount: grossAmount.toString(),
     bookingGrossAmount: data.bookingGrossAmount !== undefined ? data.bookingGrossAmount.toString() : null,
+    guestPaidAmount: data.guestPaidAmount !== undefined ? data.guestPaidAmount.toString() : null,
     platformFee: platformFee.toString(),
     cleaningCost: data.cleaningCost.toString(),
     guestsCount,
@@ -222,7 +331,8 @@ router.put("/reservations/:id", async (req, res) => {
 
   await autoCreateCleaning(row.id, row.checkOut, row.nights);
 
-  res.json(mapReservation(row));
+  const taxConfigs = await db.select().from(taxConfigTable);
+  res.json(mapReservation(row, taxConfigs));
 });
 
 router.delete("/reservations/:id", async (req, res) => {
@@ -248,16 +358,44 @@ router.get("/summary/:year", async (req, res) => {
   });
 
   const financialRows = rows.filter(r => r.platform !== "own");
+  const taxConfigs = await db.select().from(taxConfigTable);
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const taxBreakdown = new Map<string, {
+    id: number | null;
+    taxType: "irnr" | "output_vat";
+    concept: string;
+    amount: number;
+  }>();
+  for (const config of taxConfigs) {
+    if (config.effectiveFrom <= yearEnd && (!config.effectiveTo || config.effectiveTo >= yearStart)) {
+      taxBreakdown.set(String(config.id), {
+        id: config.id,
+        taxType: config.taxType,
+        concept: config.concept,
+        amount: 0,
+      });
+    }
+  }
 
   const byPlatform: Record<string, { gross: number; fees: number; net: number; count: number }> = {};
   const byMonthMap: Record<number, { month: number; gross: number; fees: number; net: number; cleaningCosts: number; reservationCount: number; byPlatform: Record<string, number> }> = {};
 
-  let totalGross = 0, totalFees = 0, totalNet = 0;
+  let totalGross = 0, totalFees = 0, totalNet = 0, totalOutputVat = 0, totalIrnr = 0, totalTaxes = 0;
 
   for (const r of financialRows) {
     const gross = parseFloat(r.grossAmount);
     const fees = parseFloat(r.platformFee);
     const net = parseFloat(r.netAmount);
+    for (const tax of getReservationTaxesBreakdown(r, taxConfigs)) {
+      const key = tax.id === null ? `fallback-${tax.taxType}` : String(tax.id);
+      const accumulatedTax = taxBreakdown.get(key) ?? { ...tax, amount: 0 };
+      accumulatedTax.amount += tax.amount;
+      taxBreakdown.set(key, accumulatedTax);
+      totalTaxes += tax.amount;
+      if (tax.taxType === "irnr") totalIrnr += tax.amount;
+      if (tax.taxType === "output_vat") totalOutputVat += tax.amount;
+    }
 
     totalGross += gross;
     totalFees += fees;
@@ -310,6 +448,13 @@ router.get("/summary/:year", async (req, res) => {
     year,
     totalGross,
     totalPlatformFees: totalFees,
+    totalIrnr: Math.round(totalIrnr * 100) / 100,
+    totalOutputVat: Math.round(totalOutputVat * 100) / 100,
+    totalTaxes: Math.round(totalTaxes * 100) / 100,
+    taxBreakdown: [...taxBreakdown.values()].map((tax) => ({
+      ...tax,
+      amount: Math.round(tax.amount * 100) / 100,
+    })),
     totalNet,
     totalCleaningCosts,
     totalCleaningPaid,
@@ -331,6 +476,7 @@ router.post("/balance-forecast", async (req, res) => {
   if (!parsed.success) { res.status(400).json({ error: "Invalid data" }); return; }
 
   const { currentBankBalance, year, month } = parsed.data;
+  const expensesForMonth = await getExpensesForMonth(year, month);
 
   const today = new Date().toISOString().split("T")[0];
 
@@ -349,47 +495,139 @@ router.post("/balance-forecast", async (req, res) => {
   const totalWithdrawn = yearWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingCleaningCosts = Math.max(0, totalCleaningPot - totalWithdrawn);
 
-  const projectedBalance = currentBankBalance + netIncomeThisMonth - pendingCleaningCosts;
+  const projectedBalance = currentBankBalance + netIncomeThisMonth - pendingCleaningCosts - expensesForMonth.total;
   const hasSufficientFunds = projectedBalance >= 0;
   const shortfall = hasSufficientFunds ? 0 : Math.abs(projectedBalance);
 
   res.json({
     currentBankBalance,
     pendingCleaningCosts,
+    monthlyExpenses: expensesForMonth.total,
     netIncomeThisMonth,
     projectedBalance,
     hasSufficientFunds,
     shortfall,
-    details: `Saldo actual: ${currentBankBalance.toFixed(2)}€ + Ingresos netos pendientes: ${netIncomeThisMonth.toFixed(2)}€ - Bote limpieza pendiente: ${pendingCleaningCosts.toFixed(2)}€ = ${projectedBalance.toFixed(2)}€`,
+    details: `Saldo actual: ${currentBankBalance.toFixed(2)}€ + Ingresos netos pendientes: ${netIncomeThisMonth.toFixed(2)}€ - Bote limpieza pendiente: ${pendingCleaningCosts.toFixed(2)}€ - Gastos previstos: ${expensesForMonth.total.toFixed(2)}€ = ${projectedBalance.toFixed(2)}€`,
   });
 });
 
 const runwayForecastSchema = z.object({
   currentBankBalance: z.coerce.number(),
-  monthlyExpenses: z.coerce.number().min(0),
 });
 
-function getExpenseForMonth(configs: { effectiveFrom: string; monthlyAmount: string }[], year: number, month: number): number {
-  if (!configs.length) return 0;
-  
-  const targetDate = new Date(year, month - 1, 1).toISOString().split("T")[0];
+const expenseForecastQuerySchema = z.object({
+  year: z.coerce.number().int().min(2000).max(2200),
+  month: z.coerce.number().int().min(1).max(12),
+});
+
+function getExpenseForecastCutoff(configs: { effectiveFrom: string; monthlyAmount: string }[]) {
   const sorted = [...configs].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-  
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    const config = sorted[i];
-    if (config.effectiveFrom <= targetDate) {
-      return parseFloat(config.monthlyAmount);
+  let hasLegacyForecast = false;
+  for (const config of sorted) {
+    if (Number(config.monthlyAmount) > 0) hasLegacyForecast = true;
+    if (hasLegacyForecast && Number(config.monthlyAmount) === 0) return config.effectiveFrom;
+  }
+  return null;
+}
+
+function getScheduledDate(year: number, month: number, day: number) {
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month - 1, Math.min(day, lastDay))).toISOString().slice(0, 10);
+}
+
+async function getExpensesForMonth(year: number, month: number) {
+  const [configs, recurring, amounts, expenses] = await Promise.all([
+    db.select().from(expensesConfigTable),
+    db.select().from(recurringExpensesTable),
+    db.select().from(recurringExpenseAmountsTable),
+    db.select().from(expensesTable).where(and(
+      eq(expensesTable.year, year),
+      eq(expensesTable.month, month),
+    )),
+  ]);
+  return calculateExpensesForMonth(configs, recurring, amounts, expenses, year, month);
+}
+
+function calculateExpensesForMonth(
+  configs: { effectiveFrom: string; monthlyAmount: string }[],
+  recurring: (typeof recurringExpensesTable.$inferSelect)[],
+  amounts: (typeof recurringExpenseAmountsTable.$inferSelect)[],
+  expenses: (typeof expensesTable.$inferSelect)[],
+  year: number,
+  month: number,
+) {
+  const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
+  const cutoff = getExpenseForecastCutoff(configs);
+  const legacyModeActive = cutoff == null && configs.some((config) => Number(config.monthlyAmount) > 0);
+  const useLegacyForecast = !cutoff || monthStart < cutoff;
+  const applicableConfig = [...configs]
+    .filter((config) => config.effectiveFrom <= monthStart)
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+  const legacyForecast = useLegacyForecast && applicableConfig
+    ? Number(applicableConfig.monthlyAmount)
+    : 0;
+
+  const inCutoverPeriod = (expense: typeof expenses[number]) =>
+    expense.isLegacyOneOff ||
+    expense.recurrenceId == null ||
+    (!legacyModeActive && (!cutoff || expense.date >= cutoff));
+  const monthlyExpenses = expenses.filter(inCutoverPeriod);
+  let registeredExpenses = 0;
+  let recurringExpenses = 0;
+  for (const expense of monthlyExpenses) {
+    if (expense.recurrenceId != null) {
+      if (expense.status === "confirmed" || expense.status === "pending") {
+        recurringExpenses += Number(expense.amount);
+      }
+    } else if (expense.status === "confirmed") {
+      registeredExpenses += Number(expense.amount);
     }
   }
-  
-  return 0;
+
+  for (const recurrence of recurring) {
+    if (legacyModeActive || !recurrence.active || (recurrence.frequency === "annual" && recurrence.monthOfYear !== month)) continue;
+    const scheduledFor = getScheduledDate(year, month, recurrence.dayOfMonth);
+    if (
+      scheduledFor < recurrence.startDate ||
+      (recurrence.endDate && scheduledFor > recurrence.endDate) ||
+      (cutoff && scheduledFor < cutoff)
+    ) continue;
+    const existingExpense = expenses.find((expense) =>
+      expense.recurrenceId === recurrence.id && expense.scheduledFor === scheduledFor,
+    );
+    if (existingExpense) continue;
+
+    const amount = amounts
+      .filter((item) => item.recurrenceId === recurrence.id && item.effectiveFrom <= scheduledFor)
+      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+    if (amount) recurringExpenses += Number(amount.amount);
+  }
+
+  return {
+    legacyForecast,
+    recurringExpenses,
+    registeredExpenses,
+    total: legacyForecast + recurringExpenses + registeredExpenses,
+    cutoff,
+    legacyModeActive,
+  };
 }
+
+router.get("/expense-forecast", async (req, res) => {
+  const parsed = expenseForecastQuerySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.flatten() });
+    return;
+  }
+  const { year, month } = parsed.data;
+  res.json({ year, month, ...(await getExpensesForMonth(year, month)) });
+});
 
 router.post("/runway-forecast", async (req, res) => {
   const parsed = runwayForecastSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "Invalid data" }); return; }
 
-  const { currentBankBalance, monthlyExpenses } = parsed.data;
+  const { currentBankBalance } = parsed.data;
   const today = new Date().toISOString().split("T")[0];
   const currentYear = new Date().getFullYear();
 
@@ -409,7 +647,13 @@ router.post("/runway-forecast", async (req, res) => {
     .from(pricingConfigTable)
     .orderBy(desc(pricingConfigTable.effectiveFrom));
 
-  const expensesConfigs = await db.select().from(expensesConfigTable);
+  const [expensesConfigs, recurringExpenses, recurringAmounts, expenseRows] = await Promise.all([
+    db.select().from(expensesConfigTable),
+    db.select().from(recurringExpensesTable),
+    db.select().from(recurringExpenseAmountsTable),
+    db.select().from(expensesTable)
+      .where(and(gte(expensesTable.year, currentYear), lte(expensesTable.year, currentYear + 10))),
+  ]);
 
   function getCleaningCostSync(nights: number, checkoutDate: string): number {
     const config = pricingConfigs.find(c => c.effectiveFrom <= checkoutDate);
@@ -432,12 +676,27 @@ router.post("/runway-forecast", async (req, res) => {
   let balance = currentBankBalance - pendingBote;
   const enrichedMonths = [];
   const maxMonths = 120; // Límite de seguridad: 10 años
+  const currentMonthExpense = calculateExpensesForMonth(
+    expensesConfigs,
+    recurringExpenses,
+    recurringAmounts,
+    expenseRows.filter((expense) => expense.year === currentYear && expense.month === currentMonth),
+    currentYear,
+    currentMonth,
+  ).total;
 
   while (balance >= 0 && enrichedMonths.length < maxMonths) {
     const key = `${year}-${month}`;
     const data = futureByMonth[key] ?? { income: 0, cleaningCosts: 0, reservationCount: 0 };
     const label = new Date(year, month - 1, 1).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
-    const periodExpense = getExpenseForMonth(expensesConfigs, year, month);
+    const periodExpense = calculateExpensesForMonth(
+      expensesConfigs,
+      recurringExpenses,
+      recurringAmounts,
+      expenseRows.filter((expense) => expense.year === year && expense.month === month),
+      year,
+      month,
+    ).total;
     const netChange = data.income - data.cleaningCosts - periodExpense;
     
     balance += netChange;
@@ -466,7 +725,7 @@ router.post("/runway-forecast", async (req, res) => {
     currentBankBalance,
     pendingBote,
     balanceAfterBote: currentBankBalance - pendingBote,
-    monthlyExpenses,
+    monthlyExpenses: currentMonthExpense,
     months: enrichedMonths,
     sustainableMonths: enrichedMonths.filter(m => m.hasFunds).length,
     runsOutAt: enrichedMonths.find(m => !m.hasFunds) ?? null,

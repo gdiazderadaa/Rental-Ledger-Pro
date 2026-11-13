@@ -32,6 +32,22 @@ AUTH_USER=admin
 AUTH_PASSWORD=tu_contraseña_segura
 ```
 
+Para avisos por correo de los gastos recurrentes, configura además las variables opcionales de Resend en la API:
+
+```
+RESEND_API_KEY=tu_api_key
+EXPENSES_EMAIL_FROM=Gastos <gastos@tu-dominio.es>
+EXPENSES_EMAIL_TO=tu-correo@ejemplo.es
+WEB_APP_URL=https://tu-web.ejemplo.es
+EXPENSES_TIME_ZONE=Europe/Madrid
+```
+
+La API genera los gastos pendientes del día de cargo una vez que la fecha llega. Los correos se envían solo para recurrencias con el aviso activado. Si falta la configuración o falla el proveedor, el gasto pendiente se conserva y el error queda registrado para poder reintentar el aviso desde Gastos.
+
+En **Ajustes → Impuestos** configura por separado el IRNR y el IVA repercutido, con su concepto, porcentaje y fechas de vigencia. Los impuestos de cada reserva se calculan sobre el total pagado por el huésped; si ese importe no está informado (como en los registros históricos), se usa el bruto. El IRNR conserva el 24 % predeterminado cuando no hay una tasa configurada; el IVA repercutido solo se calcula para reservas de plataformas y cuando existe una tasa vigente. Los importes de reservas se tratan como IVA incluido. El IVA deducible se calcula por gasto confirmado usando el porcentaje y la marca de deducibilidad registrados en Gastos.
+
+En **Ajustes → Comisiones de plataformas** se configuran los descuentos que se restan del total pagado por el huésped para calcular el bruto recibido. Los valores iniciales son Booking (15 % de comisión, 1,3 % de pago y 21 % de IVA sobre esos cargos), Airbnb (15,5 %) y Vrbo (12 %).
+
 > Nota: `PORT` es opcional (default: 3000). En Vercel, solo necesitas `DATABASE_URL`.
 > `AUTH_USER` y `AUTH_PASSWORD` son opcionales para desarrollo. Si no se configuran, la API no requerirá autenticación.
 
@@ -80,6 +96,9 @@ Desde la carpeta `apps/web/`:
 
 ## Notas
 - Los paquetes en `lib/` deben compilarse si se modifican.
+- Aplica la migración `lib/db/drizzle/20261113_add_expense_management.sql` antes de desplegar la nueva gestión de gastos.
+- Aplica la migración `lib/db/drizzle/20261113_add_guest_paid_amount.sql` para guardar el total pagado por el huésped.
+- Aplica la migración `lib/db/drizzle/20261113_add_platform_commission_config.sql` para configurar comisiones de Booking, Airbnb y Vrbo.
 - Usa path aliases (`@workspace/db`, `@workspace/api-zod`) para importar módulos compartidos.
 - El proyecto está listo para despliegue en Vercel.
 

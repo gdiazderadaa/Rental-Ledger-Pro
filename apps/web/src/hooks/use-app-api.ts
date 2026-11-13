@@ -108,6 +108,6 @@ export function useYearSummary(year: number, ytd?: boolean) {
   return useGetYearSummary(year, ytd !== undefined ? { ytd } : undefined);
 }
 
-export function useBalanceForecast() {
-  return useGetBalanceForecast();
+export function useBalanceForecast(year: number) {
+  return useGetBalanceForecast(year);
 }

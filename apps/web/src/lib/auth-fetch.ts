@@ -15,6 +15,12 @@ export function getAuthHeaders() {
 }
 
 export async function authFetch(url: string, options?: RequestInit): Promise<Response> {
-  const headers: HeadersInit = { "Content-Type": "application/json", ...options?.headers, ...getAuthHeaders() };
+  const headers = new Headers(options?.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  for (const [name, value] of Object.entries(getAuthHeaders())) {
+    headers.set(name, value);
+  }
   return fetch(url, { ...options, headers });
 }

@@ -4,6 +4,7 @@ import reservationsRouter from "./reservations";
 import cleaningsRouter from "./cleanings";
 import importRouter from "./import";
 import settingsRouter from "./settings";
+import expensesRouter from "./expenses";
 import { basicAuth } from "../middlewares/auth";
 
 const router: IRouter = Router();
@@ -17,5 +18,6 @@ router.use(reservationsRouter);
 router.use(cleaningsRouter);
 router.use(importRouter);
 router.use(settingsRouter);
+router.use(expensesRouter);
 
 export default router;

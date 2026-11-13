@@ -13,6 +13,7 @@ import { authFetch } from "@/lib/auth-fetch";
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 const taxConfigSchema = z.object({
+  taxType: z.enum(["irnr", "output_vat"]),
   concept: z.string().min(1, "Concepto es requerido"),
   percentage: z.coerce.number().min(0, "El porcentaje debe ser mayor o igual a 0").max(100, "El porcentaje no puede exceder 100"),
   effectiveFrom: z.string().min(1, "Fecha de inicio requerida"),
@@ -22,25 +23,96 @@ type TaxConfigFormValues = z.infer<typeof taxConfigSchema>;
 
 interface TaxConfig {
   id: number;
+  taxType: "irnr" | "output_vat";
   concept: string;
   percentage: number;
   effectiveFrom: string;
   effectiveTo?: string;
 }
 
+type CommissionPlatform = "booking" | "airbnb" | "vrbo";
+
+interface PlatformCommissionConfig {
+  platform: CommissionPlatform;
+  commissionPercentage: number;
+  paymentFeePercentage: number;
+  commissionVatPercentage: number;
+}
+
+const DEFAULT_PLATFORM_COMMISSIONS: PlatformCommissionConfig[] = [
+  { platform: "booking", commissionPercentage: 15, paymentFeePercentage: 1.3, commissionVatPercentage: 21 },
+  { platform: "airbnb", commissionPercentage: 15.5, paymentFeePercentage: 0, commissionVatPercentage: 0 },
+  { platform: "vrbo", commissionPercentage: 12, paymentFeePercentage: 0, commissionVatPercentage: 0 },
+];
+
 export default function Settings() {
   const [taxes, setTaxes] = useState<TaxConfig[]>([]);
   const [taxesLoading, setTaxesLoading] = useState(true);
   const [editingTaxId, setEditingTaxId] = useState<number | null>(null);
+  const [platformCommissions, setPlatformCommissions] = useState(DEFAULT_PLATFORM_COMMISSIONS);
+  const [savingCommissionPlatform, setSavingCommissionPlatform] = useState<CommissionPlatform | null>(null);
 
   const taxForm = useForm<TaxConfigFormValues>({
     resolver: zodResolver(taxConfigSchema),
-    defaultValues: { concept: "", percentage: 0, effectiveFrom: "", effectiveTo: "" },
+    defaultValues: { taxType: "irnr", concept: "IRNR", percentage: 24, effectiveFrom: "", effectiveTo: "" },
   });
 
   useEffect(() => {
     loadTaxes();
+    loadPlatformCommissions();
   }, []);
+
+  const loadPlatformCommissions = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/api/settings/platform-commissions`);
+      if (!res.ok) throw new Error(`No se pudieron cargar las comisiones (${res.status})`);
+      const data: PlatformCommissionConfig[] = await res.json();
+      setPlatformCommissions(DEFAULT_PLATFORM_COMMISSIONS.map((defaults) => ({
+        ...defaults,
+        ...data.find((item) => item.platform === defaults.platform),
+      })));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const updatePlatformCommission = (
+    platform: CommissionPlatform,
+    key: keyof Omit<PlatformCommissionConfig, "platform">,
+    value: number,
+  ) => {
+    setPlatformCommissions((current) =>
+      current.map((config) => config.platform === platform ? { ...config, [key]: value } : config),
+    );
+  };
+
+  const savePlatformCommission = async (config: PlatformCommissionConfig) => {
+    setSavingCommissionPlatform(config.platform);
+    try {
+      const res = await authFetch(`${API_BASE}/api/settings/platform-commissions/${config.platform}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          commissionPercentage: config.commissionPercentage,
+          paymentFeePercentage: config.paymentFeePercentage,
+          commissionVatPercentage: config.commissionVatPercentage,
+        }),
+      });
+      if (!res.ok) {
+        const error = await res.json();
+        alert(error.error || "Error al guardar la comisión");
+        return;
+      }
+      const saved: PlatformCommissionConfig = await res.json();
+      setPlatformCommissions((current) =>
+        current.map((item) => item.platform === saved.platform ? saved : item),
+      );
+    } catch (err) {
+      console.error(err);
+      alert("No se pudo guardar la comisión de la plataforma.");
+    } finally {
+      setSavingCommissionPlatform(null);
+    }
+  };
 
   const loadTaxes = async () => {
     try {
@@ -80,6 +152,7 @@ export default function Settings() {
   const handleTaxEdit = (config: TaxConfig) => {
     setEditingTaxId(config.id);
     taxForm.reset({
+      taxType: config.taxType,
       concept: config.concept,
       percentage: config.percentage,
       effectiveFrom: config.effectiveFrom,
@@ -114,6 +187,69 @@ export default function Settings() {
       </div>
 
       <div className="max-w-2xl space-y-6">
+        <Card className="shadow-sm">
+          <CardHeader className="bg-muted/30 border-b pb-4">
+            <CardTitle className="flex items-center gap-2 text-base">Comisiones de plataformas</CardTitle>
+          </CardHeader>
+          <CardContent className="p-6 space-y-5">
+            <p className="text-sm text-muted-foreground">
+              Estas comisiones se descuentan del total pagado por el huésped para calcular automáticamente el bruto que recibes.
+            </p>
+            {platformCommissions.map((config) => (
+              <div key={config.platform} className="space-y-4 rounded-lg border p-4">
+                <h3 className="font-semibold capitalize">{config.platform}</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <Label>Comisión (%)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={config.commissionPercentage}
+                      onChange={(event) => updatePlatformCommission(config.platform, "commissionPercentage", Number(event.target.value) || 0)}
+                    />
+                  </div>
+                  {config.platform === "booking" && (
+                    <>
+                      <div className="space-y-2">
+                        <Label>Comisión de pago (%)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          value={config.paymentFeePercentage}
+                          onChange={(event) => updatePlatformCommission(config.platform, "paymentFeePercentage", Number(event.target.value) || 0)}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>IVA sobre cargos (%)</Label>
+                        <Input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          value={config.commissionVatPercentage}
+                          onChange={(event) => updatePlatformCommission(config.platform, "commissionVatPercentage", Number(event.target.value) || 0)}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  className="w-full"
+                  disabled={savingCommissionPlatform !== null}
+                  onClick={() => savePlatformCommission(config)}
+                >
+                  {savingCommissionPlatform === config.platform ? "Guardando..." : "Guardar"}
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+
         {/* Impuestos */}
         <Card className="shadow-sm">
           <CardHeader className="bg-muted/30 border-b pb-4">
@@ -126,12 +262,31 @@ export default function Settings() {
               <p className="text-muted-foreground text-sm">Cargando...</p>
             ) : (
               <>
+                <p className="text-sm text-muted-foreground">
+                  Configura por separado el IRNR aplicado a reservas y el IVA repercutido. El IVA deducible se calcula con el porcentaje introducido en cada gasto.
+                </p>
                 <form onSubmit={taxForm.handleSubmit(onTaxSubmit)} className="space-y-4 border-b pb-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
+                      <Label className="text-sm font-semibold">Tipo de impuesto</Label>
+                      <select
+                        className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                        {...taxForm.register("taxType", {
+                          onChange: (event) => {
+                            const taxType = event.target.value as TaxConfigFormValues["taxType"];
+                            taxForm.setValue("concept", taxType === "irnr" ? "IRNR" : "IVA repercutido");
+                            taxForm.setValue("percentage", taxType === "irnr" ? 24 : 10);
+                          },
+                        })}
+                      >
+                        <option value="irnr">IRNR sobre reservas de plataformas</option>
+                        <option value="output_vat">IVA repercutido sobre reservas de plataformas</option>
+                      </select>
+                    </div>
+                    <div className="space-y-2">
                       <Label className="text-sm font-semibold">Concepto</Label>
                       <Input
-                        placeholder="Ej: IVA General"
+                        placeholder="Ej: IRNR o IVA repercutido"
                         {...taxForm.register("concept")}
                       />
                       {taxForm.formState.errors.concept && (
@@ -187,7 +342,7 @@ export default function Settings() {
                 <div className="space-y-2">
                   <h3 className="text-sm font-semibold">Impuestos configurados</h3>
                   {taxes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No hay impuestos configurados (se usará 24% por defecto)</p>
+                    <p className="text-sm text-muted-foreground">No hay impuestos configurados. El IRNR conserva el 24 % predeterminado; el IVA repercutido no se calculará hasta configurarlo.</p>
                   ) : (
                     <div className="space-y-2">
                       {taxes.map((config) => (
@@ -195,7 +350,7 @@ export default function Settings() {
                           <div>
                             <p className="text-sm font-medium">{config.concept}</p>
                             <p className="text-sm text-muted-foreground">
-                              {config.percentage}% - Desde {config.effectiveFrom}
+                              {(config.taxType === "irnr" ? "IRNR" : "IVA repercutido")} · {config.percentage}% - Desde {config.effectiveFrom}
                               {config.effectiveTo && ` hasta ${config.effectiveTo}`}
                             </p>
                           </div>

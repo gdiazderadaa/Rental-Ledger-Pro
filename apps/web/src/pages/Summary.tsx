@@ -10,6 +10,11 @@ import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
+function localDateString() {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 interface ExpensesConfig {
   id: number;
   effectiveFrom: string;
@@ -24,6 +29,21 @@ interface OneOffExpense {
   notes?: string | null;
   year: number;
   month: number;
+  status: "pending" | "confirmed";
+  isLegacyOneOff: boolean;
+  recurrenceId: number | null;
+  vatTreatment: "with_vat" | "no_vat" | "unknown";
+  vatRate: number | null;
+  vatDeductible: boolean;
+}
+
+interface TaxConfig {
+  id: number;
+  taxType: "irnr" | "output_vat";
+  concept: string;
+  percentage: number;
+  effectiveFrom: string;
+  effectiveTo: string | null;
 }
 
 export default function Summary() {
@@ -31,6 +51,7 @@ export default function Summary() {
   const [year, setYear] = useState(currentYear);
   const [expensesConfig, setExpensesConfig] = useState<ExpensesConfig[]>([]);
   const [oneOffExpenses, setOneOffExpenses] = useState<OneOffExpense[]>([]);
+  const [taxConfigs, setTaxConfigs] = useState<TaxConfig[]>([]);
   const [mode, setMode] = useState<"ytd" | "full">("ytd");
   const isCurrentYear = year === currentYear;
   const useYtd = isCurrentYear && mode === "ytd";
@@ -44,7 +65,14 @@ export default function Summary() {
   }, []);
 
   useEffect(() => {
-    authFetch(`${API_BASE}/api/expenses/one-off?year=${year}`)
+    authFetch(`${API_BASE}/api/settings/taxes`)
+      .then((r) => r.json())
+      .then((d) => setTaxConfigs(Array.isArray(d) ? d : []))
+      .catch(() => setTaxConfigs([]));
+  }, []);
+
+  useEffect(() => {
+    authFetch(`${API_BASE}/api/expenses?year=${year}`)
       .then((r) => r.json())
       .then((d) => setOneOffExpenses(Array.isArray(d) ? d : []))
       .catch(() => setOneOffExpenses([]));
@@ -56,77 +84,95 @@ export default function Summary() {
     const today = new Date();
     const startOfYear = new Date(year, 0, 1);
     const endOfYear = new Date(year, 11, 31);
-    const endDate = useYtd ? today : endOfYear;
-
-    let totalExpenses = 0;
-
-    // Sort by date
+    const selectedEnd = useYtd ? today : endOfYear;
+    const cutoff = getLegacyForecastCutoff();
+    const cutoffDate = cutoff ? new Date(`${cutoff}T00:00:00`) : null;
     const sorted = [...expensesConfig].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
 
-    for (let i = 0; i < sorted.length; i++) {
-      const current = sorted[i];
-      const next = sorted[i + 1];
+    return sorted.reduce((total, current, index) => {
+      const next = sorted[index + 1];
       const periodStart = new Date(current.effectiveFrom);
-      const periodEnd = next ? new Date(next.effectiveFrom) : endDate;
-
-      // Calculate overlap with year/YTD range
+      const configuredEnd = next ? new Date(next.effectiveFrom) : selectedEnd;
+      const periodEnd = cutoffDate && cutoffDate < configuredEnd ? cutoffDate : configuredEnd;
       const actualStart = new Date(Math.max(periodStart.getTime(), startOfYear.getTime()));
-      const actualEnd = new Date(Math.min(periodEnd.getTime(), endDate.getTime()));
+      const actualEnd = new Date(Math.min(periodEnd.getTime(), selectedEnd.getTime()));
 
-      if (actualStart < actualEnd) {
-        const monthsDiff = (actualEnd.getFullYear() - actualStart.getFullYear()) * 12 + 
-                          (actualEnd.getMonth() - actualStart.getMonth()) + 1;
-        totalExpenses += (monthsDiff * current.monthlyAmount);
-      }
-    }
-
-    return totalExpenses;
+      if (current.monthlyAmount <= 0 || actualStart >= actualEnd) return total;
+      const months = (actualEnd.getFullYear() - actualStart.getFullYear()) * 12
+        + actualEnd.getMonth() - actualStart.getMonth() + 1;
+      return total + months * current.monthlyAmount;
+    }, 0);
   };
 
-  const getExpenseForMonth = (monthNum: number) => {
-    if (!expensesConfig.length) return 0;
-    const targetDate = new Date(year, monthNum - 1, 1).toISOString().split("T")[0];
+  const getLegacyForecastCutoff = () => {
     const sorted = [...expensesConfig].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
-    
-    for (let i = sorted.length - 1; i >= 0; i--) {
-      const config = sorted[i];
-      if (config.effectiveFrom <= targetDate) {
-        return config.monthlyAmount;
-      }
+    let hasLegacyForecast = false;
+    for (const config of sorted) {
+      if (config.monthlyAmount > 0) hasLegacyForecast = true;
+      if (hasLegacyForecast && config.monthlyAmount === 0) return config.effectiveFrom;
     }
-    
-    return 0;
+    return null;
   };
 
-  const averageMonthlyExpense = () => {
-    const currentMonth = new Date().getMonth() + 1;
-    const startMonth = useYtd ? 1 : currentMonth;
-    const endMonth = useYtd ? currentMonth : 12;
-    
-    let total = 0;
-    let count = 0;
-    
-    for (let m = startMonth; m <= endMonth; m++) {
-      total += getExpenseForMonth(m);
-      count++;
-    }
-    
-    return count > 0 ? total / count : 0;
+  const isLegacyForecastActive = () =>
+    getLegacyForecastCutoff() == null && expensesConfig.some((config) => config.monthlyAmount > 0);
+
+  const getLegacyForecastForMonth = (monthNum: number) => {
+    const monthStart = `${year}-${String(monthNum).padStart(2, "0")}-01`;
+    const cutoff = getLegacyForecastCutoff();
+    if (cutoff && monthStart >= cutoff) return 0;
+    const config = [...expensesConfig]
+      .filter((item) => item.effectiveFrom <= monthStart)
+      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+    return config?.monthlyAmount ?? 0;
   };
 
-  const getOneOffForMonth = (monthNum: number) => {
-    const today = new Date().toISOString().split("T")[0];
+  const getIncludedExpenses = () => {
+    const today = localDateString();
+    const cutoff = getLegacyForecastCutoff();
+    const legacyForecastActive = isLegacyForecastActive();
     return (oneOffExpenses || [])
-      .filter((e) => e.month === monthNum)
+      .filter((e) => e.status === "confirmed")
       .filter((e) => !useYtd || e.date <= today)
-      .reduce((sum, e) => sum + e.amount, 0);
+      .filter((e) => e.isLegacyOneOff || e.recurrenceId == null || (!legacyForecastActive && (!cutoff || e.date >= cutoff)))
   };
 
-  const calculateOneOffExpenses = () => {
-    const today = new Date().toISOString().split("T")[0];
-    return (oneOffExpenses || [])
-      .filter((e) => !useYtd || e.date <= today)
-      .reduce((sum, e) => sum + e.amount, 0);
+  const isRegisteredRecurringExpense = (expense: OneOffExpense) =>
+    expense.recurrenceId != null && !expense.isLegacyOneOff;
+
+  const getRegisteredOneOffForMonth = (monthNum: number) =>
+    getIncludedExpenses()
+      .filter((expense) => expense.month === monthNum && !isRegisteredRecurringExpense(expense))
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+  const getRegisteredRecurringForMonth = (monthNum: number) =>
+    getIncludedExpenses()
+      .filter((expense) => expense.month === monthNum && isRegisteredRecurringExpense(expense))
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+  const calculateRegisteredOneOffExpenses = () =>
+    getIncludedExpenses()
+      .filter((expense) => !isRegisteredRecurringExpense(expense))
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+  const calculateRegisteredRecurringExpenses = () =>
+    getIncludedExpenses()
+      .filter(isRegisteredRecurringExpense)
+      .reduce((sum, expense) => sum + expense.amount, 0);
+
+  const calculateDeductibleVat = () =>
+    Math.round(getIncludedExpenses().reduce((sum, expense) => {
+      if (!expense.vatDeductible || expense.vatTreatment !== "with_vat" || expense.vatRate == null) return sum;
+      return sum + Math.round(expense.amount * expense.vatRate / (100 + expense.vatRate) * 100) / 100;
+    }, 0) * 100) / 100;
+
+  const getTaxConcept = (taxType: TaxConfig["taxType"], fallback: string) => {
+    const yearStart = `${year}-01-01`;
+    const yearEnd = `${year}-12-31`;
+    const concepts = [...new Set(taxConfigs
+      .filter((config) => config.taxType === taxType && config.effectiveFrom <= yearEnd && (!config.effectiveTo || config.effectiveTo >= yearStart))
+      .map((config) => config.concept))];
+    return concepts.length === 1 ? concepts[0] : fallback;
   };
 
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -137,15 +183,29 @@ export default function Summary() {
     airbnb: m.byPlatform?.airbnb || 0,
     vrbo: m.byPlatform?.vrbo || 0,
     private: m.byPlatform?.private || 0,
-    recurringExpenses: getExpenseForMonth(m.month),
-    oneOffExpenses: getOneOffForMonth(m.month),
+    recurringExpenses: getLegacyForecastForMonth(m.month),
+    registeredOneOffExpenses: getRegisteredOneOffForMonth(m.month),
+    registeredRecurringExpenses: getRegisteredRecurringForMonth(m.month),
   })) || [];
 
   const totalRecurringExpenses = calculatePeriodExpenses();
-  const totalOneOffExpenses = calculateOneOffExpenses();
-  const totalGastos = totalRecurringExpenses + totalOneOffExpenses;
+  const totalRegisteredOneOffExpenses = calculateRegisteredOneOffExpenses();
+  const totalRegisteredRecurringExpenses = calculateRegisteredRecurringExpenses();
+  const taxBreakdown = summary?.taxBreakdown ?? [
+    { id: null, taxType: "irnr" as const, concept: getTaxConcept("irnr", "IRNR"), amount: Number(summary?.totalIrnr ?? 0) },
+    { id: null, taxType: "output_vat" as const, concept: getTaxConcept("output_vat", "IVA"), amount: Number(summary?.totalOutputVat ?? 0) },
+  ].filter((tax) => tax.amount > 0);
+  const totalTaxes = taxBreakdown.reduce((total, tax) => total + tax.amount, 0);
+  const totalOutputVat = taxBreakdown
+    .filter((tax) => tax.taxType === "output_vat")
+    .reduce((total, tax) => total + tax.amount, 0);
+  const totalIncomeAfterTaxes = summary
+    ? summary.totalGross - totalTaxes
+    : 0;
+  const totalDeductibleVat = calculateDeductibleVat();
+  const totalGastos = totalRecurringExpenses + totalRegisteredOneOffExpenses + totalRegisteredRecurringExpenses;
   const totalBeneficio = summary ? summary.totalNet - summary.totalCleaningCosts : 0;
-  const totalBalance = totalBeneficio - totalGastos;
+  const totalBalance = totalBeneficio - totalOutputVat - totalGastos + totalDeductibleVat;
 
   return (
     <Layout>
@@ -155,6 +215,11 @@ export default function Summary() {
           <p className="text-muted-foreground mt-1">
             {isCurrentYear && useYtd ? "Solo reservas ya finalizadas (hasta hoy)" : "Todas las reservas del año"}
           </p>
+          {isLegacyForecastActive() && (
+            <p className="mt-2 max-w-2xl text-sm text-amber-700">
+              El total incluye los gastos mensuales estimados anteriores. Los gastos nuevos no se suman hasta finalizar esa estimación, para evitar duplicados.
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-3 flex-wrap">
           {/* YTD / Año completo toggle — only relevant for current year */}
@@ -204,7 +269,7 @@ export default function Summary() {
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
 
           {/* KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
             <Card className="bg-gradient-to-br from-primary to-primary/90 text-primary-foreground shadow-lg shadow-primary/20 border-0">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
@@ -217,24 +282,26 @@ export default function Summary() {
               </CardContent>
             </Card>
 
-            <Card className="hover:shadow-md transition-shadow">
-              <CardContent className="p-5">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">IVA (24%)</p>
-                    <h3 className="text-2xl font-bold text-destructive mt-1">-{formatCurrency(summary.totalPlatformFees)}</h3>
+            {taxBreakdown.map((tax, index) => (
+              <Card key={`${tax.id ?? tax.taxType}-${index}`} className="hover:shadow-md transition-shadow">
+                <CardContent className="p-5">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">{tax.concept}</p>
+                      <h3 className="text-2xl font-bold text-destructive mt-1">-{formatCurrency(tax.amount)}</h3>
+                    </div>
+                    <div className="p-2 bg-red-50 text-destructive rounded-lg"><Receipt size={20} /></div>
                   </div>
-                  <div className="p-2 bg-red-50 text-destructive rounded-lg"><Receipt size={20} /></div>
-                </div>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            ))}
 
             <Card className="hover:shadow-md transition-shadow">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Ingreso Neto</p>
-                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(summary.totalNet)}</h3>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Neto</p>
+                    <h3 className="text-2xl font-bold mt-1">{formatCurrency(totalIncomeAfterTaxes)}</h3>
                   </div>
                   <div className="p-2 bg-blue-50 text-blue-600 rounded-lg"><TrendingUp size={20} /></div>
                 </div>
@@ -257,7 +324,7 @@ export default function Summary() {
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos Recurrentes</p>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos mensuales estimados</p>
                     <h3 className="text-2xl font-bold text-amber-600 mt-1">-{formatCurrency(totalRecurringExpenses)}</h3>
                   </div>
                   <div className="p-2 bg-amber-50 text-amber-600 rounded-lg"><Zap size={20} /></div>
@@ -269,10 +336,35 @@ export default function Summary() {
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos Puntuales</p>
-                    <h3 className="text-2xl font-bold text-fuchsia-600 mt-1">-{formatCurrency(totalOneOffExpenses)}</h3>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos puntuales</p>
+                    <h3 className="text-2xl font-bold text-fuchsia-600 mt-1">-{formatCurrency(totalRegisteredOneOffExpenses)}</h3>
                   </div>
                   <div className="p-2 bg-fuchsia-50 text-fuchsia-600 rounded-lg"><Receipt size={20} /></div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="hover:shadow-md transition-shadow">
+              <CardContent className="p-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Gastos recurrentes registrados</p>
+                    <h3 className="text-2xl font-bold text-cyan-600 mt-1">-{formatCurrency(totalRegisteredRecurringExpenses)}</h3>
+                  </div>
+                  <div className="p-2 bg-cyan-50 text-cyan-600 rounded-lg"><Receipt size={20} /></div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="hover:shadow-md transition-shadow">
+              <CardContent className="p-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">IVA deducible</p>
+                    <h3 className="text-2xl font-bold text-primary mt-1">+{formatCurrency(totalDeductibleVat)}</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">De gastos confirmados marcados como deducibles</p>
+                  </div>
+                  <div className="p-2 bg-primary/10 text-primary rounded-lg"><Receipt size={20} /></div>
                 </div>
               </CardContent>
             </Card>
@@ -294,16 +386,21 @@ export default function Summary() {
           <div className="flex flex-wrap items-center gap-2 text-sm px-1">
             <span className="font-semibold text-muted-foreground">Cálculo:</span>
             <span className="px-3 py-1 bg-primary/10 text-primary rounded-full font-medium">Bruto {formatCurrency(summary.totalGross)}</span>
-            <span className="text-muted-foreground">−</span>
-            <span className="px-3 py-1 bg-destructive/10 text-destructive rounded-full font-medium">IVA {formatCurrency(summary.totalPlatformFees)}</span>
+            {taxBreakdown.map((tax, index) => (
+              <span key={`${tax.id ?? tax.taxType}-${index}`} className="px-3 py-1 bg-destructive/10 text-destructive rounded-full font-medium">− {tax.concept} {formatCurrency(tax.amount)}</span>
+            ))}
             <span className="text-muted-foreground">=</span>
-            <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">Neto {formatCurrency(summary.totalNet)}</span>
+            <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full font-medium">Neto {formatCurrency(totalIncomeAfterTaxes)}</span>
             <span className="text-muted-foreground">−</span>
             <span className="px-3 py-1 bg-orange-50 text-orange-700 rounded-full font-medium">Limpieza {formatCurrency(summary.totalCleaningCosts)}</span>
             <span className="text-muted-foreground">−</span>
-            <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full font-medium">G. Recurrentes {formatCurrency(totalRecurringExpenses)}</span>
+            <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full font-medium">Gastos mensuales estimados {formatCurrency(totalRecurringExpenses)}</span>
             <span className="text-muted-foreground">−</span>
-            <span className="px-3 py-1 bg-fuchsia-50 text-fuchsia-700 rounded-full font-medium">G. Puntuales {formatCurrency(totalOneOffExpenses)}</span>
+            <span className="px-3 py-1 bg-fuchsia-50 text-fuchsia-700 rounded-full font-medium">Gastos puntuales {formatCurrency(totalRegisteredOneOffExpenses)}</span>
+            <span className="text-muted-foreground">−</span>
+            <span className="px-3 py-1 bg-cyan-50 text-cyan-700 rounded-full font-medium">Gastos recurrentes registrados {formatCurrency(totalRegisteredRecurringExpenses)}</span>
+            <span className="text-muted-foreground">+</span>
+            <span className="px-3 py-1 bg-primary/10 text-primary rounded-full font-medium">IVA deducible {formatCurrency(totalDeductibleVat)}</span>
             <span className="text-muted-foreground">=</span>
             <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full font-bold">Balance {formatCurrency(totalBalance)}</span>
           </div>
@@ -312,7 +409,7 @@ export default function Summary() {
             {/* Chart */}
             <Card className="lg:col-span-2 shadow-sm">
               <CardHeader>
-                <CardTitle>Neto Mensual por Plataforma</CardTitle>
+                <CardTitle>Ingresos por plataforma</CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="h-[350px] w-full mt-2">
@@ -333,8 +430,12 @@ export default function Summary() {
                               : name === "private"
                                 ? "Privado"
                                 : name === "recurringExpenses"
-                                  ? "Gastos Recurrentes"
-                                  : "Gastos Puntuales"
+                                  ? "Gastos mensuales estimados"
+                                  : name === "registeredOneOffExpenses"
+                                    ? "Gastos puntuales"
+                                    : name === "registeredRecurringExpenses"
+                                      ? "Gastos recurrentes registrados"
+                                      : name
                         ]}
                       />
                       <Legend
@@ -346,8 +447,12 @@ export default function Summary() {
                               : value === "private"
                                 ? "Privado"
                                 : value === "recurringExpenses"
-                                  ? "Gastos Recurrentes"
-                                  : "Gastos Puntuales"
+                                    ? "Gastos mensuales estimados"
+                                  : value === "registeredOneOffExpenses"
+                                    ? "Gastos puntuales"
+                                    : value === "registeredRecurringExpenses"
+                                      ? "Gastos recurrentes registrados"
+                                      : value
                         }
                         wrapperStyle={{ fontSize: 12, paddingTop: 8 }}
                       />
@@ -356,7 +461,8 @@ export default function Summary() {
                       <Bar dataKey="vrbo" stackId="net" fill="#ff7a00" radius={[0, 0, 0, 0]} />
                       <Bar dataKey="private" stackId="net" fill="#10b981" radius={[4, 4, 0, 0]} />
                       <Line type="monotone" dataKey="recurringExpenses" stroke="#f59e0b" strokeWidth={2} strokeDasharray="6 3" dot={false} isAnimationActive={false} />
-                      <Line type="monotone" dataKey="oneOffExpenses" stroke="#d946ef" strokeWidth={2} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
+                      <Line type="monotone" dataKey="registeredOneOffExpenses" stroke="#d946ef" strokeWidth={2} strokeDasharray="3 3" dot={false} isAnimationActive={false} />
+                      <Line type="monotone" dataKey="registeredRecurringExpenses" stroke="#0891b2" strokeWidth={2} strokeDasharray="2 2" dot={false} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 </div>
@@ -395,7 +501,7 @@ export default function Summary() {
                           </div>
                           {stats.fees > 0 && (
                             <div className="flex justify-between text-destructive">
-                              <span>IVA (24%):</span>
+                              <span>{getTaxConcept("irnr", "IRNR")}:</span>
                               <span>-{formatCurrency(stats.fees)}</span>
                             </div>
                           )}

@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { z } from "zod";
 import { db } from "@workspace/db";
 import {
   pricingConfigTable,
@@ -9,9 +10,10 @@ import {
   insertOneOffExpenseSchema,
   taxConfigTable,
   insertTaxConfigSchema,
+  platformCommissionConfigTable,
+  insertPlatformCommissionConfigSchema,
 } from "@workspace/db";
-import { eq, and, lte, or, isNull } from "drizzle-orm";
-import { asc } from "drizzle-orm";
+import { eq, and, lte, or, isNull, asc } from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -51,6 +53,7 @@ function mapOneOffExpense(e: typeof oneOffExpensesTable.$inferSelect) {
 function mapTaxConfig(t: typeof taxConfigTable.$inferSelect) {
   return {
     id: t.id,
+    taxType: t.taxType,
     concept: t.concept,
     percentage: parseFloat(t.percentage),
     effectiveFrom: t.effectiveFrom,
@@ -58,6 +61,59 @@ function mapTaxConfig(t: typeof taxConfigTable.$inferSelect) {
     createdAt: t.createdAt,
   };
 }
+
+function mapPlatformCommissionConfig(config: typeof platformCommissionConfigTable.$inferSelect) {
+  return {
+    id: config.id,
+    platform: config.platform,
+    commissionPercentage: Number(config.commissionPercentage),
+    paymentFeePercentage: Number(config.paymentFeePercentage),
+    commissionVatPercentage: Number(config.commissionVatPercentage),
+    createdAt: config.createdAt,
+  };
+}
+
+const platformCommissionPlatforms = ["booking", "airbnb", "vrbo"] as const;
+const platformCommissionPlatformSchema = z.enum(platformCommissionPlatforms);
+
+router.get("/settings/platform-commissions", async (_req, res) => {
+  const rows = await db.select().from(platformCommissionConfigTable);
+  res.json(rows.map(mapPlatformCommissionConfig));
+});
+
+router.put("/settings/platform-commissions/:platform", async (req, res) => {
+  const platformResult = platformCommissionPlatformSchema.safeParse(req.params.platform);
+  const parsed = insertPlatformCommissionConfigSchema.safeParse(req.body);
+  if (!platformResult.success || !parsed.success) {
+    res.status(400).json({
+      error: "Invalid platform commission configuration",
+      details: !platformResult.success ? platformResult.error.flatten() : parsed.error.flatten(),
+    });
+    return;
+  }
+
+  const platform = platformResult.data;
+  const values = {
+    commissionPercentage: parsed.data.commissionPercentage.toString(),
+    paymentFeePercentage: parsed.data.paymentFeePercentage.toString(),
+    commissionVatPercentage: parsed.data.commissionVatPercentage.toString(),
+  };
+  const [existing] = await db
+    .select({ id: platformCommissionConfigTable.id })
+    .from(platformCommissionConfigTable)
+    .where(eq(platformCommissionConfigTable.platform, platform));
+
+  const [row] = existing
+    ? await db.update(platformCommissionConfigTable)
+        .set(values)
+        .where(eq(platformCommissionConfigTable.platform, platform))
+        .returning()
+    : await db.insert(platformCommissionConfigTable)
+        .values({ platform, ...values })
+        .returning();
+
+  res.json(mapPlatformCommissionConfig(row));
+});
 
 router.get("/settings/pricing", async (_req, res) => {
   const rows = await db
@@ -300,6 +356,7 @@ router.post("/settings/taxes", async (req, res) => {
   const [row] = await db
     .insert(taxConfigTable)
     .values({
+      taxType: data.taxType,
       concept: data.concept,
       percentage: data.percentage.toString(),
       effectiveFrom: data.effectiveFrom,
@@ -322,6 +379,7 @@ router.put("/settings/taxes/:id", async (req, res) => {
   const [row] = await db
     .update(taxConfigTable)
     .set({
+      taxType: data.taxType,
       concept: data.concept,
       percentage: data.percentage.toString(),
       effectiveFrom: data.effectiveFrom,

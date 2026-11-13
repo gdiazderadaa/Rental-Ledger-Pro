@@ -4,7 +4,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/", label: "Resumen Anual", icon: LayoutDashboard },
+  { href: "/", label: "Resumen Financiero", icon: LayoutDashboard },
   { href: "/reservations", label: "Reservas", icon: CalendarDays },
   { href: "/cleanings", label: "Limpiezas", icon: Sparkles },
   { href: "/forecast", label: "Previsión Saldo", icon: Wallet },

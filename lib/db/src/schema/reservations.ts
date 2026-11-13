@@ -10,6 +10,7 @@ export const reservationsTable = pgTable("reservations", {
   nights: integer("nights").notNull(),
   grossAmount: numeric("gross_amount", { precision: 10, scale: 2 }).notNull(),
   bookingGrossAmount: numeric("booking_gross_amount", { precision: 10, scale: 2 }),
+  guestPaidAmount: numeric("guest_paid_amount", { precision: 10, scale: 2 }),
   platformFee: numeric("platform_fee", { precision: 10, scale: 2 }).notNull(),
   netAmount: numeric("net_amount", { precision: 10, scale: 2 }).notNull(),
   cleaningCost: numeric("cleaning_cost", { precision: 10, scale: 2 }).notNull(),
@@ -32,6 +33,10 @@ export const insertReservationSchema = z.object({
   checkOut: z.string(),
   grossAmount: z.coerce.number().min(0),
   bookingGrossAmount: z.coerce.number().min(0).optional(),
+  guestPaidAmount: z.preprocess(
+    (value) => value === "" || value == null ? undefined : value,
+    z.coerce.number().min(0).optional(),
+  ),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
   guestsCount: z.coerce.number().int().min(1).optional(),

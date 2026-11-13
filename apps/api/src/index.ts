@@ -3,6 +3,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { backfillMissingCleanings, backfillFutureCleaningCosts } from "./lib/backfill";
 import { seedDefaultPricing } from "./lib/pricing";
+import { startRecurringExpenseScheduler } from "./lib/recurring-expenses";
 
 const rawPort = process.env["PORT"] || "3000";
 
@@ -19,6 +20,7 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  startRecurringExpenseScheduler();
   seedDefaultPricing().then(() => {
     backfillMissingCleanings();
     backfillFutureCleaningCosts();

@@ -11,6 +11,8 @@ export interface Reservation {
   nights: number;
   grossAmount: number;
   bookingGrossAmount?: number;
+  guestPaidAmount?: number;
+  taxesAmount?: number;
   platformFee: number;
   netAmount: number;
   cleaningCost: number;
@@ -33,6 +35,7 @@ export interface CreateReservationInput {
   checkOut: string;
   grossAmount: number;
   bookingGrossAmount?: number;
+  guestPaidAmount?: number;
   platformFee: number;
   cleaningCost: number;
   guestsCount: number;
@@ -70,19 +73,40 @@ export interface CreateCleaningInput {
 export interface YearSummary {
   year: number;
   totalGross: number;
+  totalPlatformFees: number;
+  totalIrnr: number;
+  totalOutputVat: number;
+  totalTaxes: number;
+  taxBreakdown: {
+    id: number | null;
+    taxType: "irnr" | "output_vat";
+    concept: string;
+    amount: number;
+  }[];
   totalNet: number;
-  totalCleaningCost: number;
-  totalPlatformFee: number;
+  totalCleaningCosts: number;
+  totalCleaningPaid: number;
+  totalCleaningPending: number;
   reservationCount: number;
-  months: MonthSummary[];
+  byPlatform: Record<string, PlatformSummary>;
+  byMonth: MonthSummary[];
+}
+
+export interface PlatformSummary {
+  gross: number;
+  fees: number;
+  net: number;
+  count: number;
 }
 
 export interface MonthSummary {
   month: number;
-  totalGross: number;
-  totalNet: number;
-  totalCleaningCost: number;
+  gross: number;
+  fees: number;
+  net: number;
+  cleaningCosts: number;
   reservationCount: number;
+  byPlatform: Record<string, number>;
 }
 
 export interface BalanceForecast {
