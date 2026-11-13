@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Layout } from "@/components/layout/Layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -149,6 +149,7 @@ export default function Gastos() {
   const [recurringForm, setRecurringForm] = useState<RecurringForm>(emptyRecurringForm);
   const [editingExpenseId, setEditingExpenseId] = useState<number | null>(null);
   const [editingRecurringId, setEditingRecurringId] = useState<number | null>(null);
+  const expenseFormCardRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -189,6 +190,12 @@ export default function Gastos() {
   useEffect(() => {
     void reload();
   }, [selectedYear, quarter]);
+
+  useEffect(() => {
+    if (editingExpenseId !== null && activeTab === "expenses") {
+      expenseFormCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [activeTab, editingExpenseId]);
 
   const saveExpense = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -410,7 +417,7 @@ export default function Gastos() {
         <>
           {activeTab === "expenses" && (
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-              <Card>
+              <Card ref={expenseFormCardRef}>
                 <CardHeader><CardTitle>{editingExpenseId ? "Editar gasto" : "Registrar gasto"}</CardTitle></CardHeader>
                 <CardContent>
                   <form onSubmit={saveExpense} className="space-y-4">
