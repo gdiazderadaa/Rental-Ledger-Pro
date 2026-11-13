@@ -18,7 +18,7 @@ export const insertTaxConfigSchema = z.object({
   concept: z.string().min(1, "Concepto es requerido"),
   percentage: z.coerce.number().min(0, "El porcentaje debe ser mayor o igual a 0").max(100, "El porcentaje no puede exceder 100"),
   effectiveFrom: z.string().min(1, "Fecha de inicio requerida"),
-  effectiveTo: z.string().optional(),
+  effectiveTo: z.string().optional().transform((value) => value || undefined),
 });
 
 export type InsertTaxConfig = z.infer<typeof insertTaxConfigSchema>;

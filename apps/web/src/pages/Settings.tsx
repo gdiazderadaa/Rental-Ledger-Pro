@@ -134,18 +134,28 @@ export default function Settings() {
       : `${API_BASE}/api/settings/taxes`;
     const method = editingTaxId ? "PUT" : "POST";
 
-    const res = await authFetch(url, {
-      method,
-      body: JSON.stringify(values),
-    });
+    try {
+      const res = await authFetch(url, {
+        method,
+        body: JSON.stringify({ ...values, effectiveTo: values.effectiveTo || undefined }),
+      });
 
-    if (res.ok) {
-      await loadTaxes();
-      taxForm.reset();
-      setEditingTaxId(null);
-    } else {
-      const error = await res.json();
-      alert(error.error || "Error al guardar");
+      if (res.ok) {
+        await loadTaxes();
+        taxForm.reset();
+        setEditingTaxId(null);
+      } else {
+        const error: { error?: unknown } | null = await res.json().catch(() => null);
+        const message = typeof error?.error === "string"
+          ? error.error
+          : error?.error
+            ? JSON.stringify(error.error)
+            : "Error al guardar el impuesto";
+        alert(message);
+      }
+    } catch (err) {
+      console.error(err);
+      alert("No se pudo guardar el impuesto. Comprueba la conexión e inténtalo de nuevo.");
     }
   };
 
@@ -211,31 +221,29 @@ export default function Settings() {
                     />
                   </div>
                   {config.platform === "booking" && (
-                    <>
-                      <div className="space-y-2">
-                        <Label>Comisión de pago (%)</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          value={config.paymentFeePercentage}
-                          onChange={(event) => updatePlatformCommission(config.platform, "paymentFeePercentage", Number(event.target.value) || 0)}
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label>IVA sobre cargos (%)</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          value={config.commissionVatPercentage}
-                          onChange={(event) => updatePlatformCommission(config.platform, "commissionVatPercentage", Number(event.target.value) || 0)}
-                        />
-                      </div>
-                    </>
+                    <div className="space-y-2">
+                      <Label>Comisión de pago (%)</Label>
+                      <Input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.01"
+                        value={config.paymentFeePercentage}
+                        onChange={(event) => updatePlatformCommission(config.platform, "paymentFeePercentage", Number(event.target.value) || 0)}
+                      />
+                    </div>
                   )}
+                  <div className="space-y-2">
+                    <Label>IVA sobre cargos (%)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={config.commissionVatPercentage}
+                      onChange={(event) => updatePlatformCommission(config.platform, "commissionVatPercentage", Number(event.target.value) || 0)}
+                    />
+                  </div>
                 </div>
                 <Button
                   type="button"
