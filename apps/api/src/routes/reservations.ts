@@ -591,7 +591,13 @@ function calculateExpensesForMonth(
   }
 
   for (const recurrence of recurring) {
-    if (legacyModeActive || !recurrence.active || (recurrence.frequency === "annual" && recurrence.monthOfYear !== month)) continue;
+    if (
+      legacyModeActive ||
+      !recurrence.active ||
+      (recurrence.frequency === "annual" && recurrence.monthOfYear !== month) ||
+      (recurrence.frequency === "quarterly" &&
+        (recurrence.monthOfYear == null || (month - recurrence.monthOfYear + 12) % 3 !== 0))
+    ) continue;
     const scheduledFor = getScheduledDate(year, month, recurrence.dayOfMonth);
     if (
       scheduledFor < recurrence.startDate ||

@@ -75,7 +75,11 @@ export async function generateDueRecurringExpenses(now = new Date()) {
   for (const recurrence of recurrences) {
     const currentMonth = Number(today.slice(5, 7));
     const currentYear = Number(today.slice(0, 4));
-    if (recurrence.frequency === "annual" && recurrence.monthOfYear !== currentMonth) continue;
+    if (
+      (recurrence.frequency === "annual" && recurrence.monthOfYear !== currentMonth) ||
+      (recurrence.frequency === "quarterly" &&
+        (recurrence.monthOfYear == null || (currentMonth - recurrence.monthOfYear + 12) % 3 !== 0))
+    ) continue;
 
     const amountRows = await db
       .select()

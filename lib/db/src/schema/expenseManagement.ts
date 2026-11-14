@@ -19,7 +19,7 @@ export const expenseVatTreatmentEnum = pgEnum("expense_vat_treatment", [
   "unknown",
 ]);
 export const expenseStatusEnum = pgEnum("expense_status", ["pending", "confirmed"]);
-export const recurringFrequencyEnum = pgEnum("recurring_frequency", ["monthly", "annual"]);
+export const recurringFrequencyEnum = pgEnum("recurring_frequency", ["monthly", "quarterly", "annual"]);
 
 export const expensesTable = pgTable(
   "expenses",
@@ -125,7 +125,7 @@ export const insertExpenseSchema = z
 export const insertRecurringExpenseSchema = z
   .object({
     concept: z.string().trim().min(1, "Concepto requerido"),
-    frequency: z.enum(["monthly", "annual"]),
+    frequency: z.enum(["monthly", "quarterly", "annual"]),
     dayOfMonth: z.coerce.number().int().min(1).max(31),
     monthOfYear: z.coerce.number().int().min(1).max(12).nullable().optional(),
     startDate: isoDateSchema,
@@ -137,8 +137,8 @@ export const insertRecurringExpenseSchema = z
   })
   .and(vatFieldsSchema)
   .superRefine((value, context) => {
-    if (value.frequency === "annual" && value.monthOfYear == null) {
-      context.addIssue({ code: "custom", path: ["monthOfYear"], message: "Indica el mes de la recurrencia anual" });
+    if (value.frequency !== "monthly" && value.monthOfYear == null) {
+      context.addIssue({ code: "custom", path: ["monthOfYear"], message: "Indica el mes de inicio del ciclo" });
     }
     if (value.frequency === "monthly" && value.monthOfYear != null) {
       context.addIssue({ code: "custom", path: ["monthOfYear"], message: "El mes solo aplica a recurrencias anuales" });

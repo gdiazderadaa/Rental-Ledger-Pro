@@ -9,9 +9,10 @@ import { Bell, Check, Edit2, Plus, Receipt, RotateCcw, Trash2 } from "lucide-rea
 import { authFetch } from "@/lib/auth-fetch";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const monthsOfYear = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 type VatTreatment = "with_vat" | "no_vat" | "unknown";
 type ExpenseStatus = "pending" | "confirmed";
-type Frequency = "monthly" | "annual";
+type Frequency = "monthly" | "quarterly" | "annual";
 
 interface Expense {
   id: number;
@@ -245,7 +246,7 @@ export default function Gastos() {
             concept: recurringForm.concept,
             frequency: recurringForm.frequency,
             dayOfMonth: Number(recurringForm.dayOfMonth),
-            monthOfYear: recurringForm.frequency === "annual" ? Number(recurringForm.monthOfYear) : null,
+            monthOfYear: recurringForm.frequency === "monthly" ? null : Number(recurringForm.monthOfYear),
             startDate: recurringForm.startDate,
             endDate: recurringForm.endDate || null,
             amount: Number(recurringForm.amount),
@@ -380,6 +381,10 @@ export default function Gastos() {
   const pendingExpenses = expenses.filter((expense) => expense.status === "pending");
   const confirmedExpenses = expenses.filter((expense) => expense.status === "confirmed");
   const totalYearExpenses = confirmedExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const monthlyRecurringExpenses = recurringExpenses.reduce((sum, recurrence) => {
+    if (!recurrence.active || recurrence.amount == null) return sum;
+    return sum + recurrence.amount / (recurrence.frequency === "annual" ? 12 : recurrence.frequency === "quarterly" ? 3 : 1);
+  }, 0);
 
   return (
     <Layout>
@@ -520,10 +525,10 @@ export default function Gastos() {
                   <form onSubmit={saveRecurring} className="space-y-4">
                     <div className="space-y-2"><Label>Concepto</Label><Input required value={recurringForm.concept} onChange={(e) => setRecurringForm({ ...recurringForm, concept: e.target.value })} placeholder="Ej. Internet, IBI, hipoteca" /></div>
                     <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-2"><Label>Frecuencia</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={recurringForm.frequency} onChange={(e) => setRecurringForm({ ...recurringForm, frequency: e.target.value as Frequency })}><option value="monthly">Mensual</option><option value="annual">Anual</option></select></div>
+                      <div className="space-y-2"><Label>Frecuencia</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={recurringForm.frequency} onChange={(e) => setRecurringForm({ ...recurringForm, frequency: e.target.value as Frequency })}><option value="monthly">Mensual</option><option value="quarterly">Trimestral</option><option value="annual">Anual</option></select></div>
                       <div className="space-y-2"><Label>Día del cargo</Label><Input required type="number" min="1" max="31" value={recurringForm.dayOfMonth} onChange={(e) => setRecurringForm({ ...recurringForm, dayOfMonth: e.target.value })} /></div>
                     </div>
-                    {recurringForm.frequency === "annual" && <div className="space-y-2"><Label>Mes</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={recurringForm.monthOfYear} onChange={(e) => setRecurringForm({ ...recurringForm, monthOfYear: e.target.value })}>{["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"].map((month, i) => <option key={month} value={i + 1}>{month}</option>)}</select></div>}
+                    {recurringForm.frequency !== "monthly" && <div className="space-y-2"><Label>{recurringForm.frequency === "annual" ? "Mes" : "Mes de inicio del ciclo trimestral"}</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={recurringForm.monthOfYear} onChange={(e) => setRecurringForm({ ...recurringForm, monthOfYear: e.target.value })}>{monthsOfYear.map((month, i) => <option key={month} value={i + 1}>{month}</option>)}</select></div>}
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-2"><Label>Empieza</Label><Input required type="date" value={recurringForm.startDate} onChange={(e) => {
                         const startDate = e.target.value;
@@ -554,13 +559,17 @@ export default function Gastos() {
                   {recurringExpenses.length === 0 ? <p className="text-sm text-muted-foreground">Todavía no hay gastos recurrentes.</p> : recurringExpenses.map((recurrence) => (
                     <div key={recurrence.id} className={`rounded-lg border p-4 ${recurrence.active ? "" : "opacity-60"}`}>
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div><p className="font-medium">{recurrence.concept}</p><p className="text-xs text-muted-foreground">{recurrence.frequency === "monthly" ? `Mensual · día ${recurrence.dayOfMonth}` : `Anual · día ${recurrence.dayOfMonth}/${recurrence.monthOfYear}`} · desde {formatDate(recurrence.startDate)}</p><p className="mt-1 text-xs text-muted-foreground">{vatLabel(recurrence)} · {recurrence.emailNotification ? "Aviso por email activado" : "Sin aviso por email"}</p></div>
+                        <div><p className="font-medium">{recurrence.concept}</p><p className="text-xs text-muted-foreground">{recurrence.frequency === "monthly" ? `Mensual · día ${recurrence.dayOfMonth}` : recurrence.frequency === "annual" ? `Anual · día ${recurrence.dayOfMonth}/${recurrence.monthOfYear}` : `Trimestral · día ${recurrence.dayOfMonth} · ciclo desde ${monthsOfYear[(recurrence.monthOfYear ?? 1) - 1]}`} · desde {formatDate(recurrence.startDate)}</p><p className="mt-1 text-xs text-muted-foreground">{vatLabel(recurrence)} · {recurrence.emailNotification ? "Aviso por email activado" : "Sin aviso por email"}</p></div>
                         <div className="text-right"><p className="font-semibold">{recurrence.amount == null ? "Sin importe" : formatCurrency(recurrence.amount)}</p><p className="text-xs text-muted-foreground">{recurrence.active ? "Activo" : "Pausado"}</p></div>
                       </div>
                       {recurrence.amounts.length > 1 && <div className="mt-3 border-t pt-2 text-xs text-muted-foreground"><p>Historial de importes</p>{recurrence.amounts.map((amount) => <span key={amount.id} className="mr-3">{formatDate(amount.effectiveFrom)}: {formatCurrency(amount.amount)}</span>)}</div>}
                       <div className="mt-3 flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => editRecurring(recurrence)}><Edit2 size={14} className="mr-1" /> Editar</Button><Button size="sm" variant="ghost" onClick={() => void toggleRecurring(recurrence)}><RotateCcw size={14} className="mr-1" /> {recurrence.active ? "Pausar" : "Reactivar"}</Button></div>
                     </div>
                   ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                    <div><p className="font-semibold">Media mensual estimada</p><p className="text-xs text-muted-foreground">Los importes trimestrales se prorratean entre 3 meses y los anuales entre 12; se excluyen gastos pausados o sin importe.</p></div>
+                    <p className="text-lg font-bold">{formatCurrency(monthlyRecurringExpenses)}</p>
+                  </div>
                 </CardContent>
               </Card>
               </div>
