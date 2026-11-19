@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, Select } from "@/components/u
 import { formatCurrency } from "@/lib/utils";
 import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from "recharts";
 import { Layout } from "@/components/layout/Layout";
-import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, Zap } from "lucide-react";
+import { TrendingUp, Euro, Receipt, PiggyBank, Sparkles, Zap, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { authFetch } from "@/lib/auth-fetch";
 
@@ -304,6 +304,18 @@ export default function Summary() {
                     <h3 className="text-2xl font-bold mt-1">{formatCurrency(totalIncomeAfterTaxes)}</h3>
                   </div>
                   <div className="p-2 bg-blue-50 text-blue-600 rounded-lg"><TrendingUp size={20} /></div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="hover:shadow-md transition-shadow">
+              <CardContent className="p-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-muted-foreground font-medium text-xs uppercase tracking-wide">Reservas canceladas</p>
+                    <h3 className="text-2xl font-bold text-muted-foreground mt-1">{summary.cancelledReservationCount}</h3>
+                  </div>
+                  <div className="p-2 bg-muted text-muted-foreground rounded-lg"><Ban size={20} /></div>
                 </div>
               </CardContent>
             </Card>

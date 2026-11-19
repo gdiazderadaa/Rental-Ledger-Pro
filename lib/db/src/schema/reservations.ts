@@ -5,6 +5,7 @@ import { z } from "zod";
 export const reservationsTable = pgTable("reservations", {
   id: serial("id").primaryKey(),
   platform: text("platform").notNull(),
+  status: text("status").notNull().default("active"),
   guestName: text("guest_name").notNull(),
   bookingDate: date("booking_date").notNull().default(sql`CURRENT_DATE`),
   checkIn: date("check_in").notNull(),
@@ -30,6 +31,7 @@ export const reservationsTable = pgTable("reservations", {
 
 export const insertReservationSchema = z.object({
   platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
+  status: z.enum(["active", "cancelled"]).optional(),
   guestName: z.string().min(1),
   bookingDate: z.string().optional(),
   checkIn: z.string(),

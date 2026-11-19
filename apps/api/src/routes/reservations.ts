@@ -34,6 +34,7 @@ function mapReservation(
   return {
     id: r.id,
     platform: r.platform,
+    status: r.status,
     guestName: r.guestName,
     bookingDate: r.bookingDate,
     checkIn: r.checkIn,
@@ -247,6 +248,7 @@ router.post("/reservations", async (req, res) => {
 
   const [row] = await db.insert(reservationsTable).values({
     platform: data.platform,
+    status: "active",
     guestName: data.guestName,
     bookingDate: data.bookingDate ?? new Date().toISOString().slice(0, 10),
     checkIn: data.checkIn,
@@ -290,11 +292,13 @@ router.put("/reservations/:id", async (req, res) => {
   }
 
   const data = parsed.data;
+  const status = data.status ?? existing.status;
   const nights = calcNights(data.checkIn, data.checkOut);
-  const grossAmount = data.guestPaidAmount !== undefined
+  const cancelled = status === "cancelled";
+  const grossAmount = cancelled ? 0 : data.guestPaidAmount !== undefined
     ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
     : data.grossAmount;
-  const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
+  const platformFee = cancelled || data.platform === "private" || data.platform === "own" ? 0 : data.platformFee;
   const netAmount = grossAmount - platformFee;
   const guestsCount = data.guestsCount ?? existing.guestsCount ?? 1;
   const childrenCount = data.childrenCount ?? existing.childrenCount ?? 0;
@@ -308,6 +312,7 @@ router.put("/reservations/:id", async (req, res) => {
 
   const [row] = await db.update(reservationsTable).set({
     platform: data.platform,
+    status,
     guestName: data.guestName,
     bookingDate: data.bookingDate ?? existing.bookingDate,
     checkIn: data.checkIn,
@@ -315,10 +320,10 @@ router.put("/reservations/:id", async (req, res) => {
     nights,
     netAmount: netAmount.toString(),
     grossAmount: grossAmount.toString(),
-    bookingGrossAmount: data.bookingGrossAmount !== undefined ? data.bookingGrossAmount.toString() : null,
-    guestPaidAmount: data.guestPaidAmount !== undefined ? data.guestPaidAmount.toString() : null,
+    bookingGrossAmount: cancelled ? "0" : data.bookingGrossAmount !== undefined ? data.bookingGrossAmount.toString() : null,
+    guestPaidAmount: cancelled ? "0" : data.guestPaidAmount !== undefined ? data.guestPaidAmount.toString() : null,
     platformFee: platformFee.toString(),
-    cleaningCost: data.cleaningCost.toString(),
+    cleaningCost: cancelled ? "0" : data.cleaningCost.toString(),
     guestsCount,
     childrenCount,
     babiesCount,
@@ -335,7 +340,7 @@ router.put("/reservations/:id", async (req, res) => {
     return;
   }
 
-  await autoCreateCleaning(row.id, row.checkOut, row.nights);
+  if (row.status === "active") await autoCreateCleaning(row.id, row.checkOut, row.nights);
 
   const taxConfigs = await db.select().from(taxConfigTable);
   res.json(mapReservation(row, taxConfigs));
@@ -363,7 +368,8 @@ router.get("/summary/:year", async (req, res) => {
     return accountingYear === year && (!ytd || accountingDate.toISOString().slice(0, 10) <= today);
   });
 
-  const financialRows = rows.filter(r => r.platform !== "own");
+  const cancelledReservationCount = rows.filter(r => r.status === "cancelled").length;
+  const financialRows = rows.filter(r => r.status === "active" && r.platform !== "own");
   const taxConfigs = await db.select().from(taxConfigTable);
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
@@ -424,6 +430,13 @@ router.get("/summary/:year", async (req, res) => {
   // Limpiezas pasadas desde tabla cleanings
   let cleaningRows = await db.select().from(cleaningsTable).where(eq(cleaningsTable.year, year));
   if (ytd) cleaningRows = cleaningRows.filter(c => c.date <= today);
+  const cancelledReservationIds = new Set(
+    (await db.select({ id: reservationsTable.id })
+      .from(reservationsTable)
+      .where(eq(reservationsTable.status, "cancelled")))
+      .map(r => r.id),
+  );
+  cleaningRows = cleaningRows.filter(c => c.reservationId == null || !cancelledReservationIds.has(c.reservationId));
   let totalCleaningCosts = cleaningRows.reduce((s, c) => s + parseFloat(c.cost), 0);
 
   for (const c of cleaningRows) {
@@ -433,7 +446,7 @@ router.get("/summary/:year", async (req, res) => {
 
   // Limpiezas futuras desde reservas (no creadas en tabla cleanings)
   const reservationIdsInCleanings = new Set(cleaningRows.map(c => c.reservationId));
-  for (const r of rows) {
+  for (const r of rows.filter(reservation => reservation.status === "active")) {
     const checkOut = r.checkOut;
     // Solo incluir si es futuro Y no está en tabla cleanings
     if (checkOut > today && !reservationIdsInCleanings.has(r.id)) {
@@ -466,6 +479,7 @@ router.get("/summary/:year", async (req, res) => {
     totalCleaningPaid,
     totalCleaningPending,
     reservationCount: financialRows.length,
+    cancelledReservationCount,
     byPlatform,
     byMonth: Object.values(byMonthMap).sort((a, b) => a.month - b.month),
   });
@@ -489,15 +503,22 @@ router.post("/balance-forecast", async (req, res) => {
   const reservationRows = await db.select().from(reservationsTable)
     .where(and(eq(reservationsTable.year, year), eq(reservationsTable.month, month)));
 
-  const futureReservations = reservationRows.filter(r => r.checkOut > today);
+  const futureReservations = reservationRows.filter(r => r.status === "active" && r.checkOut > today);
   const netIncomeThisMonth = futureReservations.reduce((s, r) => s + parseFloat(r.netAmount), 0);
 
   const yearCleanings = await db.select().from(cleaningsTable)
     .where(eq(cleaningsTable.year, year));
+  const cancelledIds = new Set(
+    (await db.select({ id: reservationsTable.id })
+      .from(reservationsTable)
+      .where(eq(reservationsTable.status, "cancelled")))
+      .map(r => r.id),
+  );
+  const activeYearCleanings = yearCleanings.filter(c => c.reservationId == null || !cancelledIds.has(c.reservationId));
   const yearWithdrawals = await db.select().from(withdrawalsTable)
     .where(eq(withdrawalsTable.year, year));
 
-  const totalCleaningPot = yearCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const totalCleaningPot = activeYearCleanings.reduce((s, c) => s + parseFloat(c.cost), 0);
   const totalWithdrawn = yearWithdrawals.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingCleaningCosts = Math.max(0, totalCleaningPot - totalWithdrawn);
 
@@ -645,14 +666,25 @@ router.post("/runway-forecast", async (req, res) => {
 
   const yearCleaningsForRunway = await db.select().from(cleaningsTable)
     .where(eq(cleaningsTable.year, currentYear));
+  const cancelledIdsForRunway = new Set(
+    (await db.select({ id: reservationsTable.id })
+      .from(reservationsTable)
+      .where(eq(reservationsTable.status, "cancelled")))
+      .map(r => r.id),
+  );
+  const activeYearCleaningsForRunway = yearCleaningsForRunway
+    .filter(c => c.reservationId == null || !cancelledIdsForRunway.has(c.reservationId));
   const yearWithdrawalsForRunway = await db.select().from(withdrawalsTable)
     .where(eq(withdrawalsTable.year, currentYear));
-  const currentPot = yearCleaningsForRunway.reduce((s, c) => s + parseFloat(c.cost), 0);
+  const currentPot = activeYearCleaningsForRunway.reduce((s, c) => s + parseFloat(c.cost), 0);
   const totalWithdrawn = yearWithdrawalsForRunway.reduce((s, w) => s + parseFloat(w.amount), 0);
   const pendingBote = Math.max(0, currentPot - totalWithdrawn);
 
   const futureRows = await db.select().from(reservationsTable)
-    .where(sql`${reservationsTable.checkOut} > ${today}`);
+    .where(and(
+      sql`${reservationsTable.checkOut} > ${today}`,
+      eq(reservationsTable.status, "active"),
+    ));
 
   const pricingConfigs = await db
     .select()

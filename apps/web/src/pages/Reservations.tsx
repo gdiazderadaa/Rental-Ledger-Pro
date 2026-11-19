@@ -8,7 +8,7 @@ import { useReservations, useCreateAppReservation, useUpdateAppReservation, useD
 import { Button, Card, CardContent, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Dialog, Badge } from "@/components/ui";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { Layout } from "@/components/layout/Layout";
-import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays, ChevronDown, ChevronRight, Bath } from "lucide-react";
+import { Plus, Edit2, Trash2, CalendarRange, FileUp, CheckCircle2, AlertCircle, History, CalendarClock, List, CalendarDays, ChevronDown, ChevronRight, Bath, Ban } from "lucide-react";
 import type { Reservation } from "@workspace/api-client-react";
 import { getListReservationsQueryKey, getGetYearSummaryQueryKey } from "@workspace/api-client-react";
 import { authFetch } from "@/lib/auth-fetch";
@@ -21,6 +21,7 @@ const CLEANING_COST_LONG = 75;
 
 const formSchema = z.object({
   platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
+  status: z.enum(["active", "cancelled"]),
   guestName: z.string().min(1, "Nombre es requerido"),
   bookingDate: z.string().min(1, "Fecha de reserva requerida"),
   checkIn: z.string().min(1, "Fecha de entrada requerida"),
@@ -260,7 +261,11 @@ function displayedGrossAmount(r: Reservation) {
 
 function getGuestPaidTaxBase(guestPaid: unknown, gross: unknown) {
   if (guestPaid === "" || guestPaid == null) return Number(gross) || 0;
-  return Number(guestPaid) || 0;
+  return parseLocalizedNumber(guestPaid) || 0;
+}
+
+function parseLocalizedNumber(value: unknown) {
+  return Number(typeof value === "string" ? value.replace(",", ".") : value);
 }
 
 function hasGuestPaidAmount(value: unknown) {
@@ -313,11 +318,12 @@ function HighChairIcon(props: SvgIconProps) {
 }
 
 function ReservationsTable({
-  rows, onEdit, onDelete, totals, future,
+  rows, onEdit, onDelete, onCancel, totals, future,
 }: {
   rows: Reservation[];
   onEdit: (r: Reservation) => void;
   onDelete: (id: number) => void;
+  onCancel: (r: Reservation) => void;
   totals: SectionTotals;
   future?: boolean;
 }) {
@@ -329,6 +335,7 @@ function ReservationsTable({
             <TableRow>
               <TableHead>Plataforma</TableHead>
               <TableHead>Huésped</TableHead>
+              <TableHead>Estado</TableHead>
               <TableHead>Fechas</TableHead>
               <TableHead className="text-right">Pagado huésped</TableHead>
               <TableHead className="text-right">Bruto</TableHead>
@@ -342,7 +349,7 @@ function ReservationsTable({
           </TableHeader>
           <TableBody>
             {rows.map((r) => (
-              <TableRow key={r.id} className={`group ${future ? "bg-blue-50/20 dark:bg-blue-950/10" : ""}`}>
+              <TableRow key={r.id} className={`group ${r.status === "cancelled" ? "opacity-70" : future ? "bg-blue-50/20 dark:bg-blue-950/10" : ""}`}>
                 <TableCell>
                   <Badge variant={r.platform as any} className={r.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
                     {platformLabel(r.platform)}
@@ -353,6 +360,11 @@ function ReservationsTable({
                   <div className="text-xs text-muted-foreground mt-0.5">
                     {`${r.guestsCount ?? 1}/${r.childrenCount ?? 0}/${r.babiesCount ?? 0}`}
                   </div>
+                </TableCell>
+                <TableCell>
+                  <Badge variant={r.status === "cancelled" ? "destructive" : "default"}>
+                    {r.status === "cancelled" ? "Cancelada" : "Activa"}
+                  </Badge>
                 </TableCell>
                 <TableCell>
                   <div className="text-sm">{formatDate(r.checkIn)}</div>
@@ -381,6 +393,18 @@ function ReservationsTable({
                 <TableCell className="text-right font-bold text-primary">{formatCurrency(profit(r))} <span className="font-normal text-muted-foreground">({profitPercentage(profit(r), displayedGrossAmount(r)).toFixed(1)}%)</span></TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1">
+                    {r.status === "active" && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-destructive hover:bg-destructive/10"
+                        aria-label={`Cancelar reserva de ${r.guestName}`}
+                        title="Cancelar reserva"
+                        onClick={() => onCancel(r)}
+                      >
+                        <Ban size={16} />
+                      </Button>
+                    )}
                     <Button variant="ghost" size="icon" onClick={() => onEdit(r)}><Edit2 size={16} /></Button>
                     <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10" onClick={() => onDelete(r.id)}><Trash2 size={16} /></Button>
                   </div>
@@ -526,7 +550,7 @@ function ReservationCalendar({
 
       {months.map((monthName, monthIndex) => {
         const monthReservations = reservations
-          .filter((r) => intersectsMonth(r, year, monthIndex))
+          .filter((r) => r.status === "active" && intersectsMonth(r, year, monthIndex))
           .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || a.id - b.id);
 
         const monthDays = daysInMonth(year, monthIndex);
@@ -846,7 +870,7 @@ function ReservationListWidgets({
 }) {
   const byPlatform = PLATFORM_ORDER
     .map((platform) => {
-      const rows = reservations.filter((r) => r.platform === platform);
+      const rows = reservations.filter((r) => r.status === "active" && r.platform === platform);
       return {
         platform,
         reservations: rows.length,
@@ -855,8 +879,10 @@ function ReservationListWidgets({
     })
     .filter((row) => row.reservations > 0);
 
-  const totalReservations = reservations.length;
-  const totalNights = reservations.reduce((sum, r) => sum + r.nights, 0);
+  const activeReservations = reservations.filter((r) => r.status === "active");
+  const totalReservations = activeReservations.length;
+  const totalNights = activeReservations.reduce((sum, r) => sum + r.nights, 0);
+  const cancelledReservations = reservations.filter((r) => r.status === "cancelled").length;
 
   return (
     <div className="space-y-3">
@@ -867,6 +893,9 @@ function ReservationListWidgets({
             <span className="text-2xl font-extrabold text-foreground leading-none">{totalReservations}</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            {cancelledReservations > 0 && (
+              <Badge variant="destructive">Canceladas: {cancelledReservations}</Badge>
+            )}
             {byPlatform.map((row) => (
               <Badge key={`reservations-tag-${row.platform}`} variant={row.platform as any} className={row.platform === "own" ? "bg-purple-100 text-purple-700 border-purple-200" : ""}>
                 {platformLabel(row.platform)}: {row.reservations}
@@ -926,6 +955,7 @@ export default function Reservations() {
     resolver: zodResolver(formSchema),
     defaultValues: {
       platform: "booking",
+      status: "active",
       grossAmount: 0,
       platformFee: 0,
       cleaningCost: 0,
@@ -988,7 +1018,7 @@ export default function Reservations() {
 
   const guestPaidAmountProvided = hasGuestPaidAmount(watchedGuestPaid);
   const receivedAmountPreview = guestPaidAmountProvided
-    ? calculateReceivedAmount(watchedPlatform, Number(watchedGuestPaid) || 0, platformCommissionConfigs)
+    ? calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs)
     : Number(watchedGross) || 0;
 
   useEffect(() => {
@@ -997,7 +1027,7 @@ export default function Reservations() {
     } else if (guestPaidAmountProvided) {
       setValue(
         "grossAmount",
-        calculateReceivedAmount(watchedPlatform, Number(watchedGuestPaid) || 0, platformCommissionConfigs),
+        calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs),
       );
     }
   }, [watchedPlatform, watchedGuestPaid, guestPaidAmountProvided, platformCommissionConfigs, setValue]);
@@ -1067,6 +1097,7 @@ export default function Reservations() {
     setSaveError(null);
     reset({
       platform: res.platform,
+      status: res.status ?? "active",
       guestName: res.guestName,
       bookingDate: res.bookingDate,
       checkIn: res.checkIn,
@@ -1095,7 +1126,7 @@ export default function Reservations() {
     }
     const reservationData = {
       ...data,
-      grossAmount: data.guestPaidAmount !== undefined
+      grossAmount: data.status === "cancelled" ? 0 : data.guestPaidAmount !== undefined
         ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs)
         : data.grossAmount,
     };
@@ -1122,6 +1153,41 @@ export default function Reservations() {
     } else {
       createMut.mutate(reservationData, callbacks);
     }
+  };
+
+  const handleCancel = (reservation: Reservation) => {
+    if (!window.confirm(`¿Cancelar la reserva de ${reservation.guestName}? Se pondrán sus importes a cero y dejará de contar en los totales.`)) return;
+
+    updateMut.mutate({
+      id: reservation.id,
+      platform: reservation.platform,
+      status: "cancelled",
+      guestName: reservation.guestName,
+      bookingDate: reservation.bookingDate,
+      checkIn: reservation.checkIn,
+      checkOut: reservation.checkOut,
+      grossAmount: 0,
+      bookingGrossAmount: 0,
+      guestPaidAmount: 0,
+      platformFee: 0,
+      cleaningCost: 0,
+      guestsCount: reservation.guestsCount,
+      childrenCount: reservation.childrenCount,
+      babiesCount: reservation.babiesCount,
+      needsCrib: reservation.needsCrib,
+      needsHighChair: reservation.needsHighChair,
+      needsBabyBath: reservation.needsBabyBath,
+      notes: reservation.notes ?? undefined,
+    }, {
+      onSuccess: (savedReservation) => {
+        queryClient.setQueryData<Reservation[]>(getListReservationsQueryKey({ year }), (current) =>
+          current?.map((row) => row.id === savedReservation.id ? savedReservation : row) ?? current
+        );
+        queryClient.invalidateQueries({ queryKey: ["reservations"] });
+        queryClient.invalidateQueries({ queryKey: getGetYearSummaryQueryKey(year) });
+      },
+      onError: () => window.alert("No se pudo cancelar la reserva. Inténtalo de nuevo."),
+    });
   };
 
   const handleDelete = (id: number) => {
@@ -1238,7 +1304,7 @@ export default function Reservations() {
   const futureRes = (reservations ?? []).filter(r => r.checkOut > today);
 
   const futureReservations = (reservations ?? []).filter(
-    (r) => r.checkOut >= today || r.checkIn >= today
+    (r) => r.status === "active" && (r.checkOut >= today || r.checkIn >= today)
   );
 
   const tasksList: ReservationTask[] = [];
@@ -1259,8 +1325,9 @@ export default function Reservations() {
   });
 
   function sectionTotals(rows: typeof pastRes) {
-    const financial = rows.filter(r => r.platform !== "own");
-    const totalCleaning = rows.reduce((s, r) => s + r.cleaningCost, 0);
+    const activeRows = rows.filter(r => r.status === "active");
+    const financial = activeRows.filter(r => r.platform !== "own");
+    const totalCleaning = activeRows.reduce((s, r) => s + r.cleaningCost, 0);
     const totalNet = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
       gross: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
@@ -1396,7 +1463,7 @@ export default function Reservations() {
               </div>
               {!completedCollapsed && (
                 <CardContent className="p-0">
-                  <ReservationsTable rows={pastRes} onEdit={openEdit} onDelete={handleDelete} totals={pastTotals} />
+                  <ReservationsTable rows={pastRes} onEdit={openEdit} onDelete={handleDelete} onCancel={handleCancel} totals={pastTotals} />
                 </CardContent>
               )}
             </Card>
@@ -1411,7 +1478,7 @@ export default function Reservations() {
                 <span className="ml-auto text-xs text-muted-foreground">{futureRes.length} reserva{futureRes.length !== 1 ? "s" : ""}</span>
               </div>
               <CardContent className="p-0">
-                <ReservationsTable rows={futureRes} onEdit={openEdit} onDelete={handleDelete} totals={futureTotals} future />
+                <ReservationsTable rows={futureRes} onEdit={openEdit} onDelete={handleDelete} onCancel={handleCancel} totals={futureTotals} future />
               </CardContent>
             </Card>
           )}
@@ -1438,6 +1505,15 @@ export default function Reservations() {
                 <option value="own">Visita Propia</option>
               </Select>
             </div>
+            {editingId && (
+              <div className="space-y-2 col-span-2 sm:col-span-1">
+                <Label>Estado</Label>
+                <Select {...register("status")}>
+                  <option value="active">Activa</option>
+                  <option value="cancelled">Cancelada</option>
+                </Select>
+              </div>
+            )}
             <div className="space-y-2 col-span-2 sm:col-span-1">
               <Label>{watchedPlatform === "own" ? "Descripción / referencia" : "Nombre del Huésped"}</Label>
               <Input {...register("guestName")} placeholder={watchedPlatform === "own" ? "Ej. Vacaciones agosto" : "Ej. John Doe"} />
@@ -1464,17 +1540,17 @@ export default function Reservations() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label>Adultos</Label>
-              <Input type="number" min={1} step={1} {...register("guestsCount")} />
+              <Input type="text" inputMode="numeric" {...register("guestsCount", { setValueAs: parseLocalizedNumber })} />
               {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
             </div>
             <div className="space-y-2">
               <Label>Niños</Label>
-              <Input type="number" min={0} step={1} {...register("childrenCount")} />
+              <Input type="text" inputMode="numeric" {...register("childrenCount", { setValueAs: parseLocalizedNumber })} />
               {errors.childrenCount && <span className="text-xs text-destructive">{errors.childrenCount.message}</span>}
             </div>
             <div className="space-y-2">
               <Label>Bebés</Label>
-              <Input type="number" min={0} step={1} {...register("babiesCount")} />
+              <Input type="text" inputMode="numeric" {...register("babiesCount", { setValueAs: parseLocalizedNumber })} />
               {errors.babiesCount && <span className="text-xs text-destructive">{errors.babiesCount.message}</span>}
             </div>
             <div className="space-y-2 sm:col-span-3">
@@ -1496,7 +1572,7 @@ export default function Reservations() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Total pagado por huésped (€)</Label>
-                  <Input type="number" step="0.01" min="0" {...register("guestPaidAmount")} />
+                  <Input type="text" inputMode="decimal" {...register("guestPaidAmount", { setValueAs: (value) => value === "" ? undefined : parseLocalizedNumber(value) })} />
                   <p className="text-xs text-muted-foreground">
                     Se usa para calcular automáticamente el bruto recibido y los impuestos.
                   </p>
@@ -1551,7 +1627,7 @@ export default function Reservations() {
             )}
             <div className="space-y-2">
               <Label>Coste Limpieza (€)</Label>
-              <Input type="number" step="0.01" {...register("cleaningCost")} />
+              <Input type="text" inputMode="decimal" {...register("cleaningCost", { setValueAs: parseLocalizedNumber })} />
             </div>
             {watchedPlatform !== "own" && (
               <div className="space-y-1 border-t border-border/40 pt-2 text-xs text-muted-foreground">

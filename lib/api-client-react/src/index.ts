@@ -5,6 +5,7 @@ import { useQuery, useMutation, type UseQueryOptions, type UseMutationOptions } 
 export interface Reservation {
   id: number;
   platform: "booking" | "airbnb" | "vrbo" | "private" | "own";
+  status: "active" | "cancelled";
   guestName: string;
   bookingDate: string;
   checkIn: string;
@@ -31,6 +32,7 @@ export interface Reservation {
 
 export interface CreateReservationInput {
   platform: "booking" | "airbnb" | "vrbo" | "private" | "own";
+  status?: "active" | "cancelled";
   guestName: string;
   bookingDate?: string;
   checkIn: string;
@@ -90,6 +92,7 @@ export interface YearSummary {
   totalCleaningPaid: number;
   totalCleaningPending: number;
   reservationCount: number;
+  cancelledReservationCount: number;
   byPlatform: Record<string, PlatformSummary>;
   byMonth: MonthSummary[];
 }
