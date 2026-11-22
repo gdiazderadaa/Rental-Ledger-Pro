@@ -343,6 +343,12 @@ async function applyReservationEmail(message:any, parsed:any, allowNotifications
         [`Request superseded by confirmed Booking.com reservation ${p.externalReservationId}`,pending.rows[0].id]);
     }
   }
+  if (parsed.status !== "ready" && p?.externalReservationId &&
+      (p.eventType === "cancelled" || (p.guestName && p.checkIn && p.checkOut &&
+       Number.isFinite(Number(p.guestPaidAmount)) && Number(p.guestPaidAmount) >= 0))) {
+    parsed.status = "ready";
+    parsed.reason = null;
+  }
   if(parsed.status!=="ready" || !p?.externalReservationId){
     await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='review',error=EXCLUDED.error,parsed_payload=EXCLUDED.parsed_payload",
       [message.id,message.internetMessageId,p?.platform||null,p?.externalReservationId||null,p?.eventType||null,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p||{}),parsed.reason||"Needs review"]);
