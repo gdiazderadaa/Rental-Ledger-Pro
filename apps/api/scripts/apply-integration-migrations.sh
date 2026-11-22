@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -z "${DATABASE_URL:-}" ]]; then
+  echo "DATABASE_URL must point to a disposable local/test PostgreSQL database." >&2
+  exit 1
+fi
+
+for migration in \
+  lib/db/drizzle/20261122_outlook_whatsapp_integrations.sql \
+  lib/db/drizzle/20261123_integration_jobs.sql \
+  lib/db/drizzle/20261124_whatsapp_recipient_consent.sql \
+  lib/db/drizzle/20261125_integration_worker_recovery.sql
+do
+  echo "Applying ${migration}"
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+done
