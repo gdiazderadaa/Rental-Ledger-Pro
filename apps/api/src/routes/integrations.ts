@@ -239,7 +239,7 @@ router.post("/integrations/outlook/subscription", async (_req,res) => {
     const clientState=randomBytes(32).toString("hex");
     const expiresAt=new Date(Date.now()+60*60*1000*24*2);
     const token=await graphToken();
-    const response=await fetch("https://graph.microsoft.com/v1.0/subscriptions",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({changeType:"created,updated",notificationUrl:publicUrl.replace(/\\/$/,"")+"/api/integrations/outlook/webhook",resource:"me/messages",expirationDateTime:expiresAt.toISOString(),clientState})});
+    const response=await fetch("https://graph.microsoft.com/v1.0/subscriptions",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({changeType:"created,updated",notificationUrl:publicUrl.replace(/\/$/,"")+"/api/integrations/outlook/webhook",resource:"me/messages",expirationDateTime:expiresAt.toISOString(),clientState})});
     const data=await response.json() as any;
     if(!response.ok) return res.status(502).json({error:data.error?.message||"Graph subscription failed"});
     await pool.query("INSERT INTO reservation_email_subscriptions(subscription_id,resource,client_state_hash,expires_at,status) VALUES($1,$2,$3,$4,'active') ON CONFLICT(subscription_id) DO UPDATE SET resource=EXCLUDED.resource,client_state_hash=EXCLUDED.client_state_hash,expires_at=EXCLUDED.expires_at,status='active',updated_at=now()",
