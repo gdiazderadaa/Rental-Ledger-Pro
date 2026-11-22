@@ -376,11 +376,11 @@ async function applyReservationEmail(message:any, parsed:any, allowNotifications
     const accountingDate=accountingDateForReservation(p.platform,p.checkIn,p.checkOut);
     if(found.rows[0]){
       reservationId=Number(found.rows[0].id);
-      await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,cleaning_cost=$9,year=$10,month=$11,last_synced_at=$12,sync_source='outlook' WHERE id=$13",
-        [p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,cleaningCost,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,message.receivedDateTime,reservationId]);
+      await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,children_count=$9,babies_count=$10,cleaning_cost=$11,year=$12,month=$13,last_synced_at=$14,sync_source='outlook' WHERE id=$15",
+        [p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,p.childrenCount||0,p.babiesCount||0,cleaningCost,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,message.receivedDateTime,reservationId]);
     }else{
-      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,0,0,false,false,false,$11,$12,$13,$13,'outlook',$14) RETURNING id",
-        [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,cleaningCost,p.guestsCount||1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,p.externalReservationId,message.receivedDateTime]);
+      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,$11,0,false,false,false,$12,$13,$14,$14,'outlook',$15) RETURNING id",
+        [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,cleaningCost,p.guestsCount||1,p.childrenCount||0,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,p.externalReservationId,message.receivedDateTime]);
       reservationId=Number(inserted.rows[0].id);
     }
     await autoCreateCleaning(reservationId,p.checkOut,nights);
@@ -556,7 +556,8 @@ async function processOutlookJobs() {
       if(parsed.status==="ignored"){await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);continue;}
       const result=await applyReservationEmail(message,parsed,true);
       if(result.status==="review"){
-        await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='review',error=EXCLUDED.error,parsed_payload=EXCLUDED.parsed_payload",[message.id,message.internetMessageId,parsed.payload?.platform||null,parsed.payload?.externalReservationId||null,parsed.payload?.eventType||null,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(parsed.payload||{}),result.reason||"Needs review"]);
+        // applyReservationEmail has already persisted the review payload (including
+        // any linked Booking.com request details).
         await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);
       }else{await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now(),last_error=NULL WHERE id=$1",[job.id]);}
       results.push({id:job.id,status:result.status});
