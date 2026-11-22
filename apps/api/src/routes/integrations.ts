@@ -162,7 +162,7 @@ integrationsPublicRouter.post("/integrations/outlook/webhook", async (req,res) =
     for(const item of notifications){
       const subscription=await pool.query("SELECT client_state_hash FROM reservation_email_subscriptions WHERE subscription_id=$1 AND status='active'",[item.subscriptionId]);
       if(!subscription.rows[0] || !constantTimeEqual(sha(String(item.clientState||"")),subscription.rows[0].client_state_hash)) continue;
-      await pool.query("INSERT INTO reservation_email_jobs(subscription_id,resource,message_id,change_type) VALUES($1,$2,$3,$4) ON CONFLICT(subscription_id,resource) DO NOTHING",
+      await pool.query("INSERT INTO reservation_email_jobs(subscription_id,resource,message_id,change_type) VALUES($1,$2,$3,$4) ON CONFLICT(subscription_id,message_id) DO NOTHING",
         [item.subscriptionId,String(item.resource||""),item.resourceData?.id||null,item.changeType||null]);
     }
     res.sendStatus(202);
