@@ -256,8 +256,9 @@ router.post("/integrations/outlook/manual/preview", async (req,res) => {
       const p = item.parsed;
       const status = p.status === "ready" ? "ready" : "review";
       const exists = p.payload?.externalReservationId ? await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2",[p.payload.platform,p.payload.externalReservationId]) : {rows:[]};
-      const duplicate = exists.rows.length > 0;
-      rows.push({messageId:item.message.id,subject:item.message.subject,receivedAt:item.message.receivedDateTime,platform:p.payload?.platform,status:duplicate?"duplicate":status,reason:p.reason,payload:p.payload});
+      const duplicate = exists.rows.length > 0 && p.payload?.eventType === "new";
+      const missingCancellationTarget = p.payload?.eventType === "cancelled" && exists.rows.length === 0;
+      rows.push({messageId:item.message.id,subject:item.message.subject,receivedAt:item.message.receivedDateTime,platform:p.payload?.platform,status:duplicate?"duplicate":missingCancellationTarget?"review":status,reason:missingCancellationTarget?"No existe una reserva vinculada para cancelar.":p.reason,payload:p.payload});
     }
     res.json({total:rows.length,newCount:rows.filter(x=>x.status==="ready").length,duplicates:rows.filter(x=>x.status==="duplicate").length,review:rows.filter(x=>x.status==="review").length,items:rows});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
@@ -313,7 +314,7 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
       const result=await applyReservationEmail(message,parsed,process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS==="true");
       outcomes.push({messageId:message.id,...result});
     }
-    res.json({outcomes,imported:outcomes.filter(x=>x.status==="imported").length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
+    res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled"].includes(x.status)).length,updated:outcomes.filter(x=>x.status==="updated").length,cancelled:outcomes.filter(x=>x.status==="cancelled").length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
 
