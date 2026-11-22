@@ -349,6 +349,57 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
     res.json({ok:true,messageId:data.messages?.[0]?.id});
   } catch(error) {res.status(500).json({error:(error as Error).message});}
 });
+async function runWhatsAppOutbox() {
+  const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
+  if(!token||!phoneId||!version) throw new Error("Meta WhatsApp Cloud API no está configurada.");
+  const claimed=await pool.query("WITH picked AS (SELECT id FROM whatsapp_notification_outbox WHERE status IN ('pending','sending') AND next_attempt_at<=now() AND attempts<5 ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE whatsapp_notification_outbox o SET status='sending',attempts=o.attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*");
+  const results=[];
+  for(const item of claimed.rows){
+    const recipient=await pool.query("SELECT phone_number FROM whatsapp_notification_recipients WHERE id=$1 AND enabled=true",[item.recipient_id]);
+    if(!recipient.rows[0]){await pool.query("UPDATE whatsapp_notification_outbox SET status='failed',last_error='Recipient disabled or deleted' WHERE id=$1",[item.id]);continue;}
+    const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:recipient.rows[0].phone_number,type:"template",template:{name:item.template_name,language:{code:process.env.META_WHATSAPP_TEMPLATE_LANGUAGE||"en_GB"},components:[{type:"body",parameters:(item.template_parameters||[]).map((value:string)=>({type:"text",text:String(value)}))}]}})});
+    const data=await response.json() as any;
+    if(response.ok){await pool.query("UPDATE whatsapp_notification_outbox SET status='sent',provider_message_id=$1,sent_at=now(),last_error=NULL WHERE id=$2",[data.messages?.[0]?.id,item.id]);results.push({id:item.id,status:"sent"});}
+    else {const delay=Math.min(60,2**Number(item.attempts));await pool.query("UPDATE whatsapp_notification_outbox SET status=$1,last_error=$2,next_attempt_at=now()+($3 || ' minutes')::interval WHERE id=$4",[Number(item.attempts)>=5?"failed":"pending",data.error?.message||"WhatsApp error",String(delay),item.id]);results.push({id:item.id,status:"failed"});}
+  }
+  return {processed:results.length,results};
+}
+
+async function processOutlookJobs() {
+  const claimed=await pool.query("WITH picked AS (SELECT id FROM reservation_email_jobs WHERE status='pending' ORDER BY received_at LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE reservation_email_jobs j SET status='processing',attempts=j.attempts+1 FROM picked WHERE j.id=picked.id RETURNING j.*");
+  const results=[];
+  for(const job of claimed.rows){
+    try{
+      if(!job.message_id){await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);continue;}
+      const message=await graphGet(GRAPH+"/me/messages/"+encodeURIComponent(job.message_id)+"?$select=id,internetMessageId,subject,from,receivedDateTime,body");
+      const parsed=parseMessage(message);
+      if(parsed.status==="ignored"){await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);continue;}
+      const result=await applyReservationEmail(message,parsed,true);
+      if(result.status==="review"){
+        await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='review',error=EXCLUDED.error,parsed_payload=EXCLUDED.parsed_payload",[message.id,message.internetMessageId,parsed.payload?.platform||null,parsed.payload?.externalReservationId||null,parsed.payload?.eventType||null,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(parsed.payload||{}),result.reason||"Needs review"]);
+        await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);
+      }else{await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now(),last_error=NULL WHERE id=$1",[job.id]);}
+      results.push({id:job.id,status:result.status});
+    }catch(error){
+      const attempts=Number(job.attempts);
+      await pool.query("UPDATE reservation_email_jobs SET status=$1,last_error=$2 WHERE id=$3",[attempts>=5?"failed":"pending",(error as Error).message,job.id]);
+      results.push({id:job.id,status:"failed"});
+    }
+  }
+  return {processed:results.length,results};
+}
+
+router.get("/integrations/cron",async(req,res)=>{
+  const secret=process.env.CRON_SECRET||"";
+  const authorization=String(req.headers.authorization||"");
+  if(!secret || !constantTimeEqual(authorization,"Bearer "+secret)) return res.sendStatus(401);
+  try{
+    const outlook=await processOutlookJobs();
+    const whatsapp=await runWhatsAppOutbox();
+    res.json({outlook,whatsapp});
+  }catch(error){res.status(500).json({error:(error as Error).message});}
+});
+
 router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
   const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
   if(!token||!phoneId||!version) return res.status(503).json({error:"Meta WhatsApp Cloud API no está configurada."});
