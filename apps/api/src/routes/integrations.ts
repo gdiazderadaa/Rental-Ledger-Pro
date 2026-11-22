@@ -459,17 +459,8 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
 });
 
 router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
-  const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
-  if(!token||!phoneId||!version) return res.status(503).json({error:"Meta WhatsApp Cloud API no está configurada."});
-  const pending=await pool.query(`SELECT o.*,r.phone_number FROM whatsapp_notification_outbox o JOIN whatsapp_notification_recipients r ON r.id=o.recipient_id WHERE o.status='pending' AND o.next_attempt_at<=now() ORDER BY o.id LIMIT 20 FOR UPDATE OF o SKIP LOCKED`);
-  const results=[];
-  for(const item of pending.rows) {
-    const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:item.phone_number,type:"template",template:{name:item.template_name,language:{code:process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB"},components:[{type:"body",parameters:(item.template_parameters||[]).map((text:string)=>({type:"text",text:String(text)}))}]}})});
-    const data=await response.json() as any;
-    if(response.ok) {await pool.query("UPDATE whatsapp_notification_outbox SET status='sent',provider_message_id=$1,sent_at=now(),attempts=attempts+1 WHERE id=$2",[data.messages?.[0]?.id,item.id]);results.push({id:item.id,status:"sent"});}
-    else {const attempts=Number(item.attempts)+1;await pool.query("UPDATE whatsapp_notification_outbox SET status=$1,attempts=$2,last_error=$3,next_attempt_at=now()+($4 || ' minutes')::interval WHERE id=$5",[attempts>=5?"failed":"pending",attempts,data.error?.message||"WhatsApp error",String(Math.min(60,2**attempts)),item.id]);results.push({id:item.id,status:"failed"});}
-  }
-  res.json({processed:results.length,results});
+  try{res.json(await runWhatsAppOutbox());}
+  catch(error){res.status(500).json({error:(error as Error).message});}
 });
 
 export default router;
