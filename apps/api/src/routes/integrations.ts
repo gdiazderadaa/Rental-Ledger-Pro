@@ -325,7 +325,7 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
     if (!ids.length || ids.length > 500) return res.status(400).json({error:"Select between 1 and 500 messages."});
     const from = String(req.body.from || ""); const to = String(req.body.to || "");
     const all = await listMessages(from,to,req.body.platform);
-    const selected = all.filter(({message})=>ids.includes(message.id));
+    const selected = all.filter(({message})=>ids.includes(message.id)).sort((a,b)=>new Date(a.message.receivedDateTime).getTime()-new Date(b.message.receivedDateTime).getTime());
     if (selected.length !== ids.length) return res.status(400).json({error:"Some selected messages are outside the requested range or no longer available."});
     const outcomes = [];
     for(const {message,parsed} of selected){
