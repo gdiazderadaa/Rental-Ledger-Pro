@@ -193,25 +193,45 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
     const outcomes = [];
     for (const {message,parsed} of selected) {
       const p = parsed.payload;
-      if (parsed.status !== "ready" || !p?.externalReservationId) { outcomes.push({messageId:message.id,status:"review",reason:parsed.reason}); continue; }
-      const exists = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2",[p.platform,p.externalReservationId]);
-      if (exists.rows.length) { outcomes.push({messageId:message.id,status:"duplicate"}); continue; }
-      if (p.eventType === "cancelled") { outcomes.push({messageId:message.id,status:"review",reason:"La cancelación requiere una reserva ya vinculada por identificador externo."}); continue; }
-      const nights = Math.round((Date.parse(p.checkOut+"T00:00:00Z")-Date.parse(p.checkIn+"T00:00:00Z"))/86400000);
-      if (nights < 1 || !p.guestName || !Number.isFinite(p.guestPaidAmount)) { outcomes.push({messageId:message.id,status:"review",reason:"Datos esenciales incompletos."}); continue; }
-      const amount=Number(p.guestPaidAmount);
-      const receivedAmount=await calculateReceivedAmount(p.platform,amount);
-      const bookingDate=String(message.receivedDateTime).slice(0,10);
-      const accountingDate=accountingDateForReservation(p.platform,p.checkIn,p.checkOut);
-      const inserted = await pool.query(`INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at)
-        VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,0,$9,0,0,false,false,false,$10,$11,$12,$12,'outlook',now()) RETURNING id`,
-        [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount || 1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,p.externalReservationId]);
-      await autoCreateCleaning(inserted.rows[0].id,p.checkOut,nights);
-      await pool.query(`INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,processed_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',processed_at=now()`,
+      if (parsed.status !== "ready" || !p?.externalReservationId) {
+        outcomes.push({messageId:message.id,status:"review",reason:parsed.reason}); continue;
+      }
+      const processed = await pool.query("SELECT id FROM reservation_email_messages WHERE provider_message_id=$1",[message.id]);
+      if (processed.rows.length) { outcomes.push({messageId:message.id,status:"duplicate"}); continue; }
+      const prior = await pool.query("SELECT received_at FROM reservation_email_messages WHERE platform=$1 AND external_reservation_id=$2 ORDER BY received_at DESC LIMIT 1",[p.platform,p.externalReservationId]);
+      if (prior.rows[0] && new Date(prior.rows[0].received_at).getTime() >= new Date(message.receivedDateTime).getTime()) {
+        outcomes.push({messageId:message.id,status:"stale"}); continue;
+      }
+      const found = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[p.platform,p.externalReservationId]);
+      let reservationId:number;
+      if (p.eventType === "cancelled") {
+        if (!found.rows[0]) { outcomes.push({messageId:message.id,status:"review",reason:"No existe una reserva vinculada para aplicar esta cancelación."}); continue; }
+        reservationId=Number(found.rows[0].id);
+        await pool.query("UPDATE reservations SET status='cancelled',gross_amount=0,platform_fee=0,net_amount=0,booking_gross_amount=0,guest_paid_amount=0,cleaning_cost=0,last_synced_at=$1,sync_source='outlook' WHERE id=$2",[message.receivedDateTime,reservationId]);
+      } else {
+        const nights=Math.round((Date.parse(p.checkOut+"T00:00:00Z")-Date.parse(p.checkIn+"T00:00:00Z"))/86400000);
+        if (nights<1 || !p.guestName || !Number.isFinite(p.guestPaidAmount)) {
+          outcomes.push({messageId:message.id,status:"review",reason:"Datos esenciales incompletos."}); continue;
+        }
+        const amount=Number(p.guestPaidAmount);
+        const receivedAmount=await calculateReceivedAmount(p.platform,amount);
+        const bookingDate=String(message.receivedDateTime).slice(0,10);
+        const accountingDate=accountingDateForReservation(p.platform,p.checkIn,p.checkOut);
+        if (found.rows[0]) {
+          reservationId=Number(found.rows[0].id);
+          await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,year=$9,month=$10,last_synced_at=$11,sync_source='outlook' WHERE id=$12",
+            [p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,message.receivedDateTime,reservationId]);
+        } else {
+          const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,0,$9,0,0,false,false,false,$10,$11,$12,$12,'outlook',$13) RETURNING id",
+            [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,p.externalReservationId,message.receivedDateTime]);
+          reservationId=Number(inserted.rows[0].id);
+        }
+        await autoCreateCleaning(reservationId,p.checkOut,nights);
+      }
+      await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,now()) ON CONFLICT(provider_message_id) DO NOTHING",
         [message.id,message.internetMessageId,p.platform,p.externalReservationId,p.eventType,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p)]);
-      if (process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true") await enqueueNotification(inserted.rows[0].id,"new");
-      outcomes.push({messageId:message.id,status:"imported",reservationId:inserted.rows[0].id});
+      if (process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS !== "false") await enqueueReservationNotification(reservationId,p.eventType);
+      outcomes.push({messageId:message.id,status:found.rows[0]?(p.eventType==="cancelled"?"cancelled":"updated"):"imported",reservationId});
     }
     res.json({outcomes,imported:outcomes.filter(x=>x.status==="imported").length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
