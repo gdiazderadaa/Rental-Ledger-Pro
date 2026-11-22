@@ -388,16 +388,18 @@ async function renewOutlookSubscriptions() {
 async function reconcileOutlookDelta() {
   const row=await integration();
   if(!row?.encrypted_access_token) return {scanned:0,status:"not_connected"};
+  const baseline=!row.last_sync_at;
   let url:string|undefined=row.delta_link||GRAPH+"/me/mailFolders/inbox/messages/delta?$select=id,internetMessageId,subject,from,receivedDateTime,body";
-  let scanned=0, pages=0;
+  let scanned=0,pages=0;
   try{
     while(url && pages<10){
       const page=await graphGet(url);
       for(const message of page.value||[]){
         if(!message.id || message["@removed"]) continue;
-        await pool.query("INSERT INTO reservation_email_jobs(subscription_id,resource,message_id,change_type) VALUES('delta-reconcile',$1,$2,'updated') ON CONFLICT(subscription_id,message_id) DO NOTHING",
-          ["me/messages/"+message.id,message.id]);
-        scanned++;
+        if(!baseline){
+          await pool.query("INSERT INTO reservation_email_jobs(subscription_id,resource,message_id,change_type) VALUES('delta-reconcile',$1,$2,'updated') ON CONFLICT(subscription_id,message_id) DO NOTHING",["me/messages/"+message.id,message.id]);
+          scanned++;
+        }
       }
       url=page["@odata.nextLink"]||page["@odata.deltaLink"]||undefined;
       if(page["@odata.nextLink"]){
@@ -408,11 +410,11 @@ async function reconcileOutlookDelta() {
       }else{url=undefined;}
       pages++;
     }
-    return {scanned,pages,status:url?"continuing":"complete"};
+    return {scanned,pages,status:baseline?(url?"initial_baseline_continuing":"initial_baseline_complete"):(url?"continuing":"complete")};
   }catch(error){
     const message=(error as Error).message;
     if(/410|syncstate|resync/i.test(message)){
-      await pool.query("UPDATE reservation_email_integrations SET delta_link=NULL,updated_at=now() WHERE provider='microsoft_graph'");
+      await pool.query("UPDATE reservation_email_integrations SET delta_link=NULL,last_sync_at=NULL,updated_at=now() WHERE provider='microsoft_graph'");
       return {scanned,pages,status:"delta_reset"};
     }
     throw error;
