@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS reservation_email_jobs (
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','processed','failed')),
   attempts integer NOT NULL DEFAULT 0,
   last_error text,
-  processed_at timestamptz,
+  processed_at timestamptz
 );
 
 CREATE INDEX IF NOT EXISTS reservation_email_jobs_pending_idx
