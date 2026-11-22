@@ -318,13 +318,13 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
 });
 
 router.get("/integrations/whatsapp/recipients",async (_req,res)=>{
-  const rows=await pool.query("SELECT id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms FROM whatsapp_notification_recipients ORDER BY id");
+  const rows=await pool.query("SELECT id,display_name,phone_number,enabled,consent_confirmed,notify_new,notify_modified,notify_cancelled,platforms FROM whatsapp_notification_recipients ORDER BY id");
   res.json(rows.rows);
 });
 router.post("/integrations/whatsapp/recipients",async (req,res)=>{
-  const {displayName,phoneNumber,enabled=true,notifyNew=true,notifyModified=true,notifyCancelled=true,platforms=["airbnb","booking","vrbo"]}=req.body||{};
-  if(!displayName||!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Nombre y número E.164 (+prefijo internacional) obligatorios."});
-  const result=await pool.query(`INSERT INTO whatsapp_notification_recipients(display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms]);
+  const {displayName,phoneNumber,consentConfirmed=false,enabled=true,notifyNew=true,notifyModified=true,notifyCancelled=true,platforms=["airbnb","booking","vrbo"]}=req.body||{};
+  if(!displayName||!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Nombre, número E.164 y confirmación de consentimiento obligatorios."});
+  const result=await pool.query(`INSERT INTO whatsapp_notification_recipients(display_name,phone_number,consent_confirmed,consent_confirmed_at,enabled,notify_new,notify_modified,notify_cancelled,platforms) VALUES($1,$2,true,now(),$3,$4,$5,$6,$7) RETURNING id,display_name,phone_number,enabled,consent_confirmed,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms]);
   res.status(201).json(result.rows[0]);
 });
 router.put("/integrations/whatsapp/recipients/:id",async (req,res)=>{
