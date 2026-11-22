@@ -7,6 +7,7 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
 fi
 
 for migration in \
+  lib/db/drizzle/20261121_reconcile_platform_commission_config.sql \
   lib/db/drizzle/20261122_outlook_whatsapp_integrations.sql \
   lib/db/drizzle/20261123_integration_jobs.sql \
   lib/db/drizzle/20261124_whatsapp_recipient_consent.sql \
