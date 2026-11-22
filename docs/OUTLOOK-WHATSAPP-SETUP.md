@@ -20,7 +20,8 @@ Set these on the API process only. Do not expose secrets through `VITE_*` variab
 - `MS_CLIENT_SECRET`: client secret value.
 - `MS_REDIRECT_URI`: exact callback URL, `https://<api-host>/api/integrations/outlook/callback`.
 - `MS_TOKEN_ENCRYPTION_KEY`: base64-encoded 32-byte key. Generate with `openssl rand -base64 32`.
-- `API_PUBLIC_URL`: public API origin, without a trailing slash.\n- `CRON_SECRET`: long random secret used to authenticate the Vercel scheduled worker.
+- `API_PUBLIC_URL`: public API origin, without a trailing slash.
+- `CRON_SECRET`: long random secret used to authenticate the Vercel scheduled worker.
 
 The Entra app needs delegated Microsoft Graph permission `Mail.Read` and `offline_access` (plus `User.Read` for mailbox identity). Grant consent. No mail-send permission is required.
 
