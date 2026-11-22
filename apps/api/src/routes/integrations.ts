@@ -327,15 +327,30 @@ router.post("/integrations/outlook/manual/preview", async (req,res) => {
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
 async function applyReservationEmail(message:any, parsed:any, allowNotifications:boolean) {
-  const p=parsed.payload;
+  let p=parsed.payload;
+  // Booking.com sends a request email first (without a guest name or reservation
+  // number), then a separate confirmation email. Carry over only the matching
+  // request's itinerary/party details; never infer the guest name or payment.
+  if (p?.platform==="booking" && p.eventType==="new" && p.externalReservationId && p.checkIn && !p.checkOut) {
+    const pending=await pool.query(
+      "SELECT id,parsed_payload FROM reservation_email_messages WHERE platform='booking' AND status='review' AND parsed_payload->>'bookingRequest'='true' AND parsed_payload->>'checkIn'=$1 ORDER BY received_at DESC LIMIT 2",
+      [p.checkIn],
+    );
+    if(pending.rows.length===1){
+      const request=pending.rows[0].parsed_payload||{};
+      p={...p,checkOut:request.checkOut||null,guestsCount:request.guestsCount??null,childrenCount:request.childrenCount??null};
+      await pool.query("UPDATE reservation_email_messages SET status='ignored',error=$1,processed_at=now() WHERE id=$2",
+        [`Request superseded by confirmed Booking.com reservation ${p.externalReservationId}`,pending.rows[0].id]);
+    }
+  }
   if(parsed.status!=="ready" || !p?.externalReservationId){
     await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='review',error=EXCLUDED.error,parsed_payload=EXCLUDED.parsed_payload",
       [message.id,message.internetMessageId,p?.platform||null,p?.externalReservationId||null,p?.eventType||null,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p||{}),parsed.reason||"Needs review"]);
     return {status:"review",reason:parsed.reason};
   }
-  const processed=await pool.query("SELECT id FROM reservation_email_messages WHERE provider_message_id=$1",[message.id]);
-  if(processed.rows.length) return {status:"duplicate"};
-  const prior=await pool.query("SELECT received_at FROM reservation_email_messages WHERE platform=$1 AND external_reservation_id=$2 ORDER BY received_at DESC LIMIT 1",[p.platform,p.externalReservationId]);
+  const processed=await pool.query("SELECT id,status FROM reservation_email_messages WHERE provider_message_id=$1",[message.id]);
+  if(processed.rows[0]?.status==="processed") return {status:"duplicate"};
+  const prior=await pool.query("SELECT received_at FROM reservation_email_messages WHERE platform=$1 AND external_reservation_id=$2 AND provider_message_id<>$3 AND status='processed' ORDER BY received_at DESC LIMIT 1",[p.platform,p.externalReservationId,message.id]);
   if(prior.rows[0] && new Date(prior.rows[0].received_at).getTime()>=new Date(message.receivedDateTime).getTime()) return {status:"stale"};
   let found=await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[p.platform,p.externalReservationId]);
   if(!found.rows[0] && p.eventType!=="cancelled" && p.guestName && p.checkIn && p.checkOut){
@@ -370,11 +385,41 @@ async function applyReservationEmail(message:any, parsed:any, allowNotifications
     }
     await autoCreateCleaning(reservationId,p.checkOut,nights);
   }
-  await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,now()) ON CONFLICT(provider_message_id) DO NOTHING",
+  await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,NULL,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',parsed_payload=EXCLUDED.parsed_payload,error=NULL,processed_at=now()",
     [message.id,message.internetMessageId,p.platform,p.externalReservationId,p.eventType,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p)]);
   if(allowNotifications) await enqueueReservationNotification(reservationId,p.eventType);
   return {status:found.rows[0]?(p.eventType==="cancelled"?"cancelled":"updated"):"imported",reservationId};
 }
+
+router.post("/integrations/outlook/review/:id/reprocess", async (req,res) => {
+  try {
+    const id=Number(req.params.id);
+    const result=await pool.query("SELECT * FROM reservation_email_messages WHERE id=$1 AND status='review'",[id]);
+    const item=result.rows[0];
+    if(!item) return res.status(404).json({error:"Review item not found"});
+    const p={...(item.parsed_payload||{})};
+    if(!p.externalReservationId) return res.status(400).json({error:"Este correo no contiene un identificador de reserva confirmada."});
+    const input=req.body||{};
+    const guestName=String(input.guestName??p.guestName??"").trim();
+    const checkIn=String(input.checkIn??p.checkIn??"");
+    const checkOut=String(input.checkOut??p.checkOut??"");
+    const guestPaidAmount=Number(input.guestPaidAmount??p.guestPaidAmount);
+    const guestsCount=Number(input.guestsCount??p.guestsCount??1);
+    const childrenCount=Number(input.childrenCount??p.childrenCount??0);
+    if(!guestName || !/^20\d{2}-\d{2}-\d{2}$/.test(checkIn) || !/^20\d{2}-\d{2}-\d{2}$/.test(checkOut) ||
+       !Number.isFinite(guestPaidAmount) || guestPaidAmount<0 || !Number.isInteger(guestsCount) || guestsCount<1 ||
+       !Number.isInteger(childrenCount) || childrenCount<0 || childrenCount>guestsCount) {
+      return res.status(400).json({error:"Completa huésped, fechas, total pagado por el huésped y número de huéspedes válidos."});
+    }
+    const parsed={status:"ready",reason:null,payload:{...p,guestName,checkIn,checkOut,guestPaidAmount,guestsCount,childrenCount}};
+    const outcome=await applyReservationEmail({
+      id:item.provider_message_id,internetMessageId:item.internet_message_id,receivedDateTime:item.received_at,
+      subject:item.subject,from:{emailAddress:{address:item.sender}},
+    },parsed,false);
+    if(outcome.status==="review" || outcome.status==="stale") return res.status(409).json({error:outcome.reason||"El mensaje no se pudo aplicar",outcome});
+    return res.json({ok:true,...outcome});
+  } catch(error) { return res.status(400).json({error:(error as Error).message}); }
+});
 
 router.post("/integrations/outlook/manual/import", async (req,res) => {
   try {
