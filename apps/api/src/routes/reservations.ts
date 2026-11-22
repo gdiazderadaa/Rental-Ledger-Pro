@@ -89,7 +89,7 @@ function addBusinessDays(date: Date, days: number) {
   return d;
 }
 
-function accountingDateForReservation(platform: string, checkIn: string, checkOut: string) {
+export function accountingDateForReservation(platform: string, checkIn: string, checkOut: string) {
   const inDate = new Date(`${checkIn}T00:00:00Z`);
   const outDate = new Date(`${checkOut}T00:00:00Z`);
   if (platform === "booking") return nextBusinessDay(addBusinessDays(outDate, 2));
@@ -153,7 +153,7 @@ const defaultPlatformCommissions = {
   vrbo: { commissionPercentage: 12, paymentFeePercentage: 0, commissionVatPercentage: 0 },
 };
 
-async function calculateReceivedAmount(platform: string, guestPaidAmount: number) {
+export async function calculateReceivedAmount(platform: string, guestPaidAmount: number) {
   if (platform === "own") return 0;
   if (platform === "private") return guestPaidAmount;
   if (!(platform in defaultPlatformCommissions)) return guestPaidAmount;
@@ -174,7 +174,7 @@ async function calculateReceivedAmount(platform: string, guestPaidAmount: number
   return Math.round((guestPaidAmount - totalDeductions) * 100) / 100;
 }
 
-async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
+export async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
   const today = new Date().toISOString().split("T")[0];
   if (checkOut > today) return;
 
