@@ -20,7 +20,7 @@ Set these on the API process only. Do not expose secrets through `VITE_*` variab
 - `MS_CLIENT_SECRET`: client secret value.
 - `MS_REDIRECT_URI`: exact callback URL, `https://<api-host>/api/integrations/outlook/callback`.
 - `MS_TOKEN_ENCRYPTION_KEY`: base64-encoded 32-byte key. Generate with `openssl rand -base64 32`.
-- `API_PUBLIC_URL`: public API origin, without a trailing slash.
+- `API_PUBLIC_URL`: public API origin, without a trailing slash.\n- `CRON_SECRET`: long random secret used to authenticate the Vercel scheduled worker.
 
 The Entra app needs delegated Microsoft Graph permission `Mail.Read` and `offline_access` (plus `User.Read` for mailbox identity). Grant consent. No mail-send permission is required.
 
@@ -52,7 +52,7 @@ For local development, set `VITE_API_BASE_URL` to the local API origin (for exam
 - Microsoft Graph: `https://<api-host>/api/integrations/outlook/webhook`
 - Meta WhatsApp: `https://<api-host>/api/integrations/whatsapp/webhook`
 
-Graph webhook validation and notification receipt endpoints, plus Meta verification/signature/status endpoints, have been scaffolded. The Graph notification job worker, renewal/reconciliation scheduler, and reliable outbox scheduler still need to be completed before automatic operation can be tested end-to-end.
+Graph webhook validation and notification receipt endpoints, Graph subscription renewal, Inbox delta reconciliation, durable email job processing, and the WhatsApp outbox worker are present in the branch. They have not yet been verified in a live end-to-end test. Vercel Cron calls `/api/integrations/cron` every five minutes and must send `Authorization: Bearer <CRON_SECRET>`. The cron frequency may require a Vercel plan that supports it.
 
 ## Important parser behaviour
 
