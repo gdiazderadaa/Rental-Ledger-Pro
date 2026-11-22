@@ -92,11 +92,14 @@ function parseMessage(message: any) {
   let code: string | null = null;
   for (const pattern of codePatterns) { const match = full.match(pattern); if (match) { code = match[1] || match[0]; break; } }
   const isoDates = [...full.matchAll(/\b(20\d{2}-\d{2}-\d{2})\b/g)].map((m) => m[1]);
-  const money = full.match(/(?:€|EUR\s?)(\s?\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|EUR)/i);
+  // Require a clearly labelled guest-paid total; never mistake payout, fees or nightly rates for guest payment.
+  const moneyLabel = /(?:total\\s+(?:paid\\s+by\\s+the\\s+guest|guest\\s+paid|price\\s+paid)|guest\\s+paid(?:\\s+amount)?|amount\\s+paid\\s+by\\s+guest|total\\s+price)\\s*[:：]?\\s*(?:EUR\\s*)?[€]?\\s*([0-9][0-9.,]*)/i;
+  const money = full.match(moneyLabel);
   const guestMatch = full.match(/(?:guest|guests|huéspedes|personas)\s*[:：]?\s*(\d{1,2})/i);
   const nameMatch = full.match(/(?:guest name|guest|nombre del huésped)\s*[:：]?\s*([A-Z][^,.;]{1,60})/i);
   const datesValid = isoDates.length >= 2 && isoDates[0] < isoDates[1];
   const amountText = money ? (money[1] || money[2]).replace(/\s/g,"").replace(/\.(?=.*\.)/g,"").replace(",",".") : null;
+  const amountText = money ? money[1].replace(/\\.(?=\\d{3}(?:\\D|$))/g,"").replace(",",".") : null;
   const amount = amountText ? Number(amountText) : null;
   const payload = {
     platform, externalReservationId:code, eventType,
