@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from "express";
-import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual, createHmac } from "node:crypto";
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
@@ -130,6 +130,53 @@ async function listMessages(from: string, to: string, platform?: string) {
     .filter(({parsed}) => parsed.status !== "ignored" && (!platform || parsed.payload?.platform === platform));
 }
 
+
+// Microsoft Graph validation and change notifications are intentionally public endpoints.
+integrationsPublicRouter.get("/integrations/outlook/webhook", (req,res) => {
+  const token=String(req.query.validationToken || "");
+  if (!token) return res.sendStatus(400);
+  res.type("text/plain").status(200).send(token);
+});
+integrationsPublicRouter.post("/integrations/outlook/webhook", async (req,res) => {
+  try {
+    const notifications=Array.isArray(req.body?.value)?req.body.value:[];
+    for(const item of notifications){
+      const subscription=await pool.query("SELECT client_state_hash FROM reservation_email_subscriptions WHERE subscription_id=$1 AND status='active'",[item.subscriptionId]);
+      if(!subscription.rows[0] || !constantTimeEqual(sha(String(item.clientState||"")),subscription.rows[0].client_state_hash)) continue;
+      await pool.query("INSERT INTO reservation_email_jobs(subscription_id,resource,message_id,change_type) VALUES($1,$2,$3,$4) ON CONFLICT(subscription_id,resource) DO NOTHING",
+        [item.subscriptionId,String(item.resource||""),item.resourceData?.id||null,item.changeType||null]);
+    }
+    res.sendStatus(202);
+  } catch(error){res.status(500).json({error:(error as Error).message});}
+});
+
+integrationsPublicRouter.get("/integrations/whatsapp/webhook", (req,res) => {
+  const expected=process.env.META_WHATSAPP_VERIFY_TOKEN || "";
+  const mode=String(req.query["hub.mode"]||"");
+  const token=String(req.query["hub.verify_token"]||"");
+  const challenge=String(req.query["hub.challenge"]||"");
+  if(mode==="subscribe" && expected && constantTimeEqual(token,expected)) return res.status(200).type("text/plain").send(challenge);
+  res.sendStatus(403);
+});
+integrationsPublicRouter.post("/integrations/whatsapp/webhook", async (req,res) => {
+  try {
+    const appSecret=process.env.META_APP_SECRET || "";
+    const signature=String(req.headers["x-hub-signature-256"]||"");
+    const raw=(req as any).rawBody as Buffer|undefined;
+    if(!appSecret || !raw || !signature.startsWith("sha256=")) return res.sendStatus(401);
+    const expected="sha256="+createHmac("sha256",appSecret).update(raw).digest("hex");
+    if(!constantTimeEqual(signature,expected)) return res.sendStatus(401);
+    for(const entry of req.body?.entry||[]) for(const change of entry.changes||[]) {
+      for(const status of change.value?.statuses||[]) {
+        const state=status.status==="read"?"delivered":status.status;
+        await pool.query("UPDATE whatsapp_notification_outbox SET status=CASE WHEN $1='read' THEN 'delivered' WHEN $1 IN ('sent','delivered','failed') THEN $1 ELSE status END,last_error=$2 WHERE provider_message_id=$3",
+          [status.status,status.errors?.[0]?.title||null,status.id]);
+      }
+    }
+    res.sendStatus(200);
+  } catch(error){res.status(500).json({error:(error as Error).message});}
+});
+
 router.get("/integrations/outlook/status", async (_req,res) => {
   const row = await integration();
   res.json({ connected:row?.status === "connected", mailbox:row?.mailbox_address || null, lastSyncAt:row?.last_sync_at || null });
@@ -161,6 +208,21 @@ integrationsPublicRouter.get("/integrations/outlook/callback", async (req,res) =
       [me.mail || me.userPrincipalName,encrypt(data.access_token),encrypt(data.refresh_token),String(data.expires_in || 3600)]);
     res.redirect(process.env.WEB_APP_URL ? `${process.env.WEB_APP_URL.replace(/\/$/,"")}/settings?outlook=connected` : "/settings");
   } catch(error) { res.status(500).send((error as Error).message); }
+});
+router.post("/integrations/outlook/subscription", async (_req,res) => {
+  try {
+    const publicUrl=process.env.API_PUBLIC_URL;
+    if(!publicUrl) return res.status(503).json({error:"API_PUBLIC_URL is required"});
+    const clientState=randomBytes(32).toString("hex");
+    const expiresAt=new Date(Date.now()+60*60*1000*24*2);
+    const token=await graphToken();
+    const response=await fetch("https://graph.microsoft.com/v1.0/subscriptions",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({changeType:"created,updated",notificationUrl:publicUrl.replace(/\\/$/,"")+"/api/integrations/outlook/webhook",resource:"me/messages",expirationDateTime:expiresAt.toISOString(),clientState})});
+    const data=await response.json() as any;
+    if(!response.ok) return res.status(502).json({error:data.error?.message||"Graph subscription failed"});
+    await pool.query("INSERT INTO reservation_email_subscriptions(subscription_id,resource,client_state_hash,expires_at,status) VALUES($1,$2,$3,$4,'active') ON CONFLICT(subscription_id) DO UPDATE SET resource=EXCLUDED.resource,client_state_hash=EXCLUDED.client_state_hash,expires_at=EXCLUDED.expires_at,status='active',updated_at=now()",
+      [data.id,data.resource,sha(clientState),data.expirationDateTime]);
+    res.status(201).json({id:data.id,expiresAt:data.expirationDateTime,resource:data.resource});
+  } catch(error){res.status(500).json({error:(error as Error).message});}
 });
 router.post("/integrations/outlook/disconnect", async (_req,res) => {
   await pool.query(`UPDATE reservation_email_integrations SET mailbox_address=NULL,encrypted_access_token=NULL,encrypted_refresh_token=NULL,token_expires_at=NULL,delta_link=NULL,status='disconnected' WHERE provider='microsoft_graph'`);
