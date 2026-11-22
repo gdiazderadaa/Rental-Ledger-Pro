@@ -414,9 +414,10 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
   const authorization=String(req.headers.authorization||"");
   if(!secret || !constantTimeEqual(authorization,"Bearer "+secret)) return res.sendStatus(401);
   try{
+    const renewals=await renewOutlookSubscriptions();
     const outlook=await processOutlookJobs();
     const whatsapp=await runWhatsAppOutbox();
-    res.json({outlook,whatsapp});
+    res.json({renewals,outlook,whatsapp});
   }catch(error){res.status(500).json({error:(error as Error).message});}
 });
 
