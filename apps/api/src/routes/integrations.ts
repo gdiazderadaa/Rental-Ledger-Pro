@@ -351,7 +351,7 @@ router.put("/integrations/whatsapp/recipients/:id",async (req,res)=>{
   if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
   const result=await pool.query(`UPDATE whatsapp_notification_recipients SET display_name=$1,phone_number=$2,enabled=$3,notify_new=$4,notify_modified=$5,notify_cancelled=$6,platforms=$7,updated_at=now() WHERE id=$8 RETURNING id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms,Number(req.params.id)]);
   if(!result.rows[0]) return res.status(404).json({error:"Destinatario no encontrado"});
-  res.json(result.rows[0]);
+  return res.json(result.rows[0]);
 });
 router.delete("/integrations/whatsapp/recipients/:id",async (req,res)=>{
   await pool.query("DELETE FROM whatsapp_notification_recipients WHERE id=$1",[Number(req.params.id)]); res.status(204).end();
@@ -365,8 +365,8 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
     const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phoneNumber,type:"template",template:{name:process.env.META_WHATSAPP_TEST_TEMPLATE || "hello_world",language:{code:"en_US"}}})});
     const data=await response.json() as any;
     if(!response.ok) return res.status(502).json({error:data.error?.message || "WhatsApp send failed"});
-    res.json({ok:true,messageId:data.messages?.[0]?.id});
-  } catch(error) {res.status(500).json({error:(error as Error).message});}
+    return res.json({ok:true,messageId:data.messages?.[0]?.id});
+  } catch(error) {return res.status(500).json({error:(error as Error).message});}
 });
 async function runWhatsAppOutbox() {
   const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
@@ -473,8 +473,8 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
     const delta=await reconcileOutlookDelta();
     const outlook=await processOutlookJobs();
     const whatsapp=await runWhatsAppOutbox();
-    res.json({renewals,delta,outlook,whatsapp});
-  }catch(error){res.status(500).json({error:(error as Error).message});}
+    return res.json({renewals,delta,outlook,whatsapp});
+  }catch(error){return res.status(500).json({error:(error as Error).message});}
 });
 
 router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
