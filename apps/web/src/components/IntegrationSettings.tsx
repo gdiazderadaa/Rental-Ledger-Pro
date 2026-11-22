@@ -13,7 +13,8 @@ export function IntegrationSettings() {
   const [from,setFrom]=useState("2026-01-01");
   const [to,setTo]=useState(new Date().toISOString().slice(0,10));
   const [platform,setPlatform]=useState("all");
-  const [items,setItems]=useState<PreviewItem[]>([]);\n  const [reviewItems,setReviewItems]=useState<any[]>([]);
+  const [items,setItems]=useState<PreviewItem[]>([]);
+  const [reviewItems,setReviewItems]=useState<any[]>([]);
   const [selected,setSelected]=useState<string[]>([]);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
@@ -28,7 +29,9 @@ export function IntegrationSettings() {
       authFetch(`${API}/api/integrations/whatsapp/recipients`)
     ]);
     if(status.ok)setConnected((await status.json()).connected);
-    if(people.ok)setRecipients(await people.json());\n    const review=await authFetch(`${API}/api/integrations/outlook/review`);\n    if(review.ok)setReviewItems(await review.json());
+    if(people.ok)setRecipients(await people.json());
+    const review=await authFetch(`${API}/api/integrations/outlook/review`);
+    if(review.ok)setReviewItems(await review.json());
   };
   useEffect(()=>{load().catch(console.error);},[]);
   const connect=async()=>{
@@ -59,7 +62,11 @@ export function IntegrationSettings() {
       setItems(current=>current.filter(x=>!selected.includes(x.messageId)));setSelected([]);
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
-  const ignoreReview=async(id:number)=>{\n    const r=await authFetch(API+"/api/integrations/outlook/review/"+id+"/ignore",{method:"POST"});\n    if(r.ok){setReviewItems(current=>current.filter(item=>item.id!==id));}\n  };\n  const add=async()=>{
+  const ignoreReview=async(id:number)=>{
+    const r=await authFetch(API+"/api/integrations/outlook/review/"+id+"/ignore",{method:"POST"});
+    if(r.ok){setReviewItems(current=>current.filter(item=>item.id!==id));}
+  };
+  const add=async()=>{
     const r=await authFetch(`${API}/api/integrations/whatsapp/recipients`,{method:"POST",body:JSON.stringify({displayName:name,phoneNumber:phone,consentConfirmed:consent})});
     const d=await r.json();if(!r.ok)return setMessage(d.error || "No se pudo añadir");
     setName("");setPhone("");setConsent(false);await load();
