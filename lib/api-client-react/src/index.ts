@@ -14,6 +14,7 @@ export interface Reservation {
   grossAmount: number;
   bookingGrossAmount?: number;
   guestPaidAmount?: number;
+  guestServiceFee?: number;
   taxesAmount?: number;
   platformFee: number;
   netAmount: number;
@@ -40,6 +41,7 @@ export interface CreateReservationInput {
   grossAmount: number;
   bookingGrossAmount?: number;
   guestPaidAmount?: number;
+  guestServiceFee?: number;
   platformFee: number;
   cleaningCost: number;
   guestsCount: number;
