@@ -1,35 +1,36 @@
 # Implementation status — feature branch
 
-This branch contains a substantial integration implementation, but it is not yet ready for an end-to-end test or production deployment. No build, typecheck, migration against a disposable database, or live webhook test has been run from this environment.
+This branch contains the Outlook reservation import and WhatsApp notification implementation. It is still a feature branch for local validation; do not deploy it as production-ready.
 
-## Added to the branch
+## Implemented
 
-- External reservation IDs and sync metadata in Drizzle schema plus SQL migrations.
-- Microsoft delegated OAuth start/callback/disconnect with encrypted token persistence.
-- Manual historical mailbox scan, preview, selection and import UI.
-- Real-mail parser work for Airbnb host confirmation emails and Booking.com cancellation emails. Airbnb uses the `Total (EUR)` in the `Guest paid` section, not the host payout. Imported guest-paid totals are passed through the existing `calculateReceivedAmount()` logic; platform commission settings are not duplicated.
-- Historical import supports new reservations, updates to an existing external reservation, and cancellations. Event/message deduplication and stale-message checks are present.
-- Reservation create/update routes enqueue WhatsApp notification events.
-- Recipient CRUD, E.164 validation and explicit opt-in confirmation; the worker rechecks opt-in before sending.
-- WhatsApp template sending, retries, delivery-status webhook and Meta webhook signature validation.
-- Microsoft Graph webhook validation/notification receipt, subscription creation, renewal, queued job processing and Inbox delta reconciliation for missed notifications.
-- Vercel cron configuration for the authenticated integration worker.
-- Settings UI for Outlook connection, subscription activation, historical import and recipient management.
-- Setup notes in OUTLOOK-WHATSAPP-SETUP.md.
+- Microsoft Graph delegated OAuth with encrypted token storage, webhook validation, 48-hour subscription creation/renewal, queued jobs and Inbox delta reconciliation.
+- Historical email preview/import for Airbnb, Booking.com and Vrbo.
+- Airbnb guest-paid total is parsed only from the `Guest paid` section; the host payout is never used. The parser extracts the guest-paid total only. Existing platform commission configuration is applied by Rental Ledger Pro.
+- Booking.com request emails are not treated as bookings. They are persisted as review/pending evidence, without creating a reservation or enqueueing WhatsApp. A later confirmation is matched to the pending request by check-in date where unique; missing guest name, checkout or guest-paid total remains in review.
+- Booking.com confirmation reference and check-in can be read from the subject. The confirmation sample currently lacks guest name, checkout and total paid, so those fields must be completed in the review editor before import.
+- Vrbo confirmation parsing supports the real Spanish email structure: reservation code `HA-...`, guest name, date range, party composition and **Total del pago del viajero**. It deliberately excludes reservation amount and estimated host payout.
+- Manual review queue supports editing guest name, dates, guest-paid amount, guest count and children count, then reprocessing the email. Historical reprocessing does not send WhatsApp.
+- External reservation identity, duplicate/stale message protection and linking of exact-match manual reservations.
+- Import calculation reuses `calculateReceivedAmount()`, configured commission settings, accounting-date logic and cleaning-price lookup. It does not apply platform commission twice.
+- Existing cleaning records are kept aligned with modified checkout dates; custom cleaning prices are preserved.
+- WhatsApp recipient management, explicit consent, event preferences, individual templates, durable outbox, retry/recovery and delivery-status webhook.
+- Vercel cron worker and local setup documentation.
 
-## Remaining blockers — do not deploy as production-ready
+## Database state
 
-- **Provider coverage is incomplete.** The mailbox contained an Airbnb confirmation and update, plus Booking.com cancellations. The Airbnb update email only says the itinerary has changed; it contains no new dates or guest-paid total, so it is deliberately sent to review. No actual Booking.com new-reservation email or Vrbo reservation lifecycle email was available as a fixture. Those parsers still need real examples and tests.
-- **Exception review is basic.** Ambiguous emails are persisted and shown in Settings, where they can be marked reviewed. Inline correction/approval and reprocessing with corrected fields are not yet available.
-- **Recipient preferences are only partly surfaced.** The API stores per-event/platform preferences, but the Settings UI currently adds/removes recipients without exposing all those toggles.
-- **Cleaning behaviour still needs regression tests.** Imported reservations now use the existing configured cleaning-cost lookup for the reservation-level forecast, and past checkouts call the existing cleaning helper. Existing cleaning records should be checked when a modified reservation changes its dates.
-- **Migrations are raw SQL files.** They must be applied in order to a disposable PostgreSQL database and then validated against the Drizzle schema.
-- **No successful compile/typecheck or E2E run has been performed.** The Vercel cron frequency may also depend on the Vercel plan.
-- **Operational hardening remains.** Test OAuth refresh, webhook retries, Graph subscription expiry, duplicate delivery, Meta template rejections, and serverless timeout recovery before relying on it.
+Aiven development database: `rental-admin-dev` in project `rental-admin`, database `defaultdb`. It was forked from production, but schema inspection found one baseline difference: production had `platform_commission_config`, development did not.
 
-## Safe testing posture
+- Added that missing table to development only.
+- Seeded missing platform rows using production's current values; existing rows are not overwritten.
+- Applied the four Outlook/WhatsApp integration migrations to development only.
+- Production was queried read-only and not modified.
+- The local migration script now includes an idempotent baseline reconciliation migration before the integration migrations.
 
-- Use a separate local/test database and a public HTTPS tunnel for local Graph/Meta webhooks.
-- Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` while importing history.
-- Do not create production subscriptions or use production Meta credentials yet.
-- Do not merge this branch into master or deploy it to the live Vercel projects until the blockers above are resolved.
+## Validation and remaining work
+
+- Build/typecheck must be rerun after the latest parser/UI changes. A previous CI run passed before these latest changes, so it is not evidence for the current branch tip.
+- Real Booking.com confirmation email is structurally sparse; use review editor to supply missing guest/date/guest-paid values until a richer template sample exists.
+- Parser regression tests and full E2E with Microsoft Graph/Meta are still required.
+- The Vercel deployment pipeline previously hit deployment rate limits; no current Preview deployment is guaranteed.
+- Do not enable historical WhatsApp sends, create live provider subscriptions or deploy to production until local end-to-end checks pass.
