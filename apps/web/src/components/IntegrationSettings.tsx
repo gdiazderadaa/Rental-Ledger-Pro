@@ -19,7 +19,8 @@ export function IntegrationSettings() {
   const [message,setMessage]=useState("");
   const [recipients,setRecipients]=useState<any[]>([]);
   const [name,setName]=useState("");
-  const [phone,setPhone]=useState("");\n  const [consent,setConsent]=useState(false);
+  const [phone,setPhone]=useState("");
+  const [consent,setConsent]=useState(false);
 
   const load=async()=>{
     const [status,people]=await Promise.all([
