@@ -3,6 +3,7 @@ import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEq
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
+import { getCleaningCostFromDB } from "../lib/pricing";
 
 export const integrationsPublicRouter = Router();
 const router = Router();
@@ -283,15 +284,16 @@ async function applyReservationEmail(message:any, parsed:any, allowNotifications
     if(nights<1 || !p.guestName || !Number.isFinite(p.guestPaidAmount)) return {status:"review",reason:"Datos esenciales incompletos."};
     const amount=Number(p.guestPaidAmount);
     const receivedAmount=await calculateReceivedAmount(p.platform,amount);
+    const cleaningCost=await getCleaningCostFromDB(nights,p.checkOut);
     const bookingDate=String(message.receivedDateTime).slice(0,10);
     const accountingDate=accountingDateForReservation(p.platform,p.checkIn,p.checkOut);
     if(found.rows[0]){
       reservationId=Number(found.rows[0].id);
-      await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,year=$9,month=$10,last_synced_at=$11,sync_source='outlook' WHERE id=$12",
-        [p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,message.receivedDateTime,reservationId]);
+      await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,cleaning_cost=$9,year=$10,month=$11,last_synced_at=$12,sync_source='outlook' WHERE id=$13",
+        [p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,cleaningCost,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,message.receivedDateTime,reservationId]);
     }else{
-      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,0,$9,0,0,false,false,false,$10,$11,$12,$12,'outlook',$13) RETURNING id",
-        [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,p.guestsCount||1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,p.externalReservationId,message.receivedDateTime]);
+      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,0,0,false,false,false,$11,$12,$13,$13,'outlook',$14) RETURNING id",
+        [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,receivedAmount,amount,cleaningCost,p.guestsCount||1,accountingDate.getUTCFullYear(),accountingDate.getUTCMonth()+1,p.externalReservationId,message.receivedDateTime]);
       reservationId=Number(inserted.rows[0].id);
     }
     await autoCreateCleaning(reservationId,p.checkOut,nights);
