@@ -34,7 +34,9 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// OAuth callback is public; all management routes remain behind basicAuth.\napp.use("/api", integrationsPublicRouter);\napp.use("/api", router);
+// OAuth callback is public; all management routes remain behind basicAuth.
+app.use("/api", integrationsPublicRouter);
+app.use("/api", router);
 
 
 export default app;
