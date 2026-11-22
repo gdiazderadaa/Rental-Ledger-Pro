@@ -1,6 +1,6 @@
 # Local integration testing
 
-> Use only a disposable PostgreSQL database and test provider accounts. Do not use production credentials or data.
+> Use a disposable local/test PostgreSQL database and test provider accounts. Do not point this script at production.
 
 ## 1. Get the branch
 
@@ -12,7 +12,7 @@ pnpm install
 
 ## 2. Configure local environment
 
-Copy `apps/api/.env.integrations.example` into the repository-root `.env` and add the existing app's normal database variables (`DATABASE_URL`, and any required DB SSL variables). Keep these defaults:
+Copy `apps/api/.env.integrations.example` into the repository-root `.env` and add the application's normal database variables (`DATABASE_URL` and required DB SSL variables).
 
 ```env
 INTEGRATION_IMPORT_ENABLED=true
@@ -27,38 +27,49 @@ Set `MS_REDIRECT_URI=http://localhost:3000/api/integrations/outlook/callback`, `
 bash apps/api/scripts/apply-integration-migrations.sh
 ```
 
-The script applies the four SQL migrations in order. The database must already contain the application's existing `reservations` table and base schema.
+The script first reconciles the missing baseline `platform_commission_config` table idempotently, then applies the four integration migrations. The database must already contain the application's base schema, including `reservations`, `guest_paid_amount`, and the expense-management tables. Never use this script against production.
 
 ## 4. Start the app
 
 Terminal 1:
+
 ```bash
 pnpm --filter api dev
 ```
 
-Terminal 2:
-Set `VITE_API_BASE_URL=http://localhost:3000` in the web app's local environment, then run:
+Terminal 2: set `VITE_API_BASE_URL=http://localhost:3000` in the web app's local environment, then:
+
 ```bash
 pnpm --filter web dev
 ```
 
-Open the Vite URL, normally `http://localhost:5173`.
+Open `http://localhost:5173`.
 
 ## 5. Expose the API for provider webhooks
 
-Microsoft Graph and Meta cannot call `localhost`. Start a public HTTPS tunnel to port 3000 (Cloudflare Tunnel or ngrok), set `API_PUBLIC_URL` to that HTTPS origin in the API `.env`, and restart the API. Keep the OAuth redirect URI on localhost for local browser login.
+Microsoft Graph and Meta cannot call localhost. Start an HTTPS tunnel to port 3000 (Cloudflare Tunnel or ngrok), set `API_PUBLIC_URL` to that HTTPS origin in the API environment, and restart the API. Keep the OAuth redirect URI on localhost for local browser login.
 
-## 6. Connect Outlook
+## 6. Connect Outlook and test parsing
 
-Create a Microsoft Entra app with delegated `Mail.Read`, `offline_access`, and `User.Read` permissions. Add the exact local redirect URI. Set `MS_CLIENT_ID` and `MS_CLIENT_SECRET`, then in Settings connect Outlook and activate the subscription.
+Create a Microsoft Entra app with delegated `Mail.Read`, `offline_access`, and `User.Read` permissions. Add the exact local redirect URI. Set `MS_CLIENT_ID` and `MS_CLIENT_SECRET`, then connect Outlook in Settings.
 
-Use the historical import preview first. Test an Airbnb confirmation, an Airbnb update (which should enter review because the email contains no changed itinerary details), and Booking.com cancellations. Booking.com new-reservation and Vrbo parsers are not yet verified against real mailbox examples.
+Recommended checks:
+
+- Airbnb confirmation: parser must use `Guest paid → Total (EUR)`, not `Host payout`.
+- Airbnb update without changed itinerary/price: must enter review.
+- Booking.com `New booking request`: must remain review/pending evidence; it must not create a reservation or notification.
+- Booking.com confirmation: link to a unique pending request by check-in; if guest name, checkout or guest-paid total are missing, complete them in the review editor and reprocess.
+- Vrbo Spanish confirmation: verify code `HA-...`, date range, guest/children count and `Total del pago del viajero`; do not use `Importe de la reserva` or `Pago estimado`.
+- Verify an exact-match manual reservation is linked instead of duplicated.
+- Verify changing checkout updates an existing linked cleaning date while preserving custom price and payment state.
+
+Review entries with an external reservation ID can be corrected in Settings and reprocessed. This path intentionally does not send historical WhatsApp notifications.
 
 ## 7. Configure WhatsApp test mode
 
-Create a separate Meta app with WhatsApp Cloud API. Set the app secret, verify token, access token, phone-number ID and Graph API version in the API `.env`. Configure the webhook URL as `API_PUBLIC_URL + /api/integrations/whatsapp/webhook` and subscribe to message status updates.
+Create a separate Meta app with WhatsApp Cloud API. Set app secret, verify token, access token, phone-number ID and Graph API version. Configure webhook URL as `API_PUBLIC_URL + /api/integrations/whatsapp/webhook` and subscribe to message status updates.
 
-Create the approved templates `reservation_new`, `reservation_modified`, and `reservation_cancelled`, each with five body placeholders: guest name, check-in, check-out, guest-paid total, and booking reference. Add a test recipient in Settings and confirm opt-in before sending the `hello_world` test.
+Create approved templates `reservation_new`, `reservation_modified`, and `reservation_cancelled`, each with five body placeholders: guest name, check-in, check-out, guest-paid total and booking reference. Add a test recipient in Settings and confirm opt-in before sending the `hello_world` test.
 
 ## 8. Run the worker locally
 
@@ -68,12 +79,4 @@ Vercel Cron does not run on a local process. Trigger the worker manually:
 curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/integrations/cron
 ```
 
-Keep historical import notifications disabled. The worker sends queued WhatsApp notifications only when recipients have confirmed consent and Meta templates are configured.
-
-## Current limitations
-
-- Airbnb confirmation and Booking.com cancellation formats have initial real-mail parsing support.
-- Airbnb itinerary-update emails do not include changed dates or price, so they remain in review.
-- Booking.com new reservation and Vrbo reservation lifecycle formats still need real fixtures and parser tests.
-- Review items can be listed and marked reviewed, but there is no inline correction/reprocess workflow yet.
-- Run this only against the disposable database. The branch has not had a full provider-backed end-to-end test.
+Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false) while validating historical import. Live notifications require explicit consent and approved Meta templates.
