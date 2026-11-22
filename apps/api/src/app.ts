@@ -6,6 +6,7 @@ import pinoHttp from "pino-http";
 const pinoHttpHandler = typeof pinoHttp === "function" ? pinoHttp : pinoHttp.default;
 import router from "./routes/index";
 import { logger } from "./lib/logger";
+import { integrationsPublicRouter } from "./routes/integrations";
 
 const app: Express = express();
 
@@ -33,7 +34,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-app.use("/api", router);
+// OAuth callback is public; all management routes remain behind basicAuth.\napp.use("/api", integrationsPublicRouter);\napp.use("/api", router);
 
 
 export default app;
