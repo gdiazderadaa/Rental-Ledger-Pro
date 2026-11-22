@@ -1,26 +1,31 @@
 # Implementation status — feature branch
 
-This branch contains an initial implementation scaffold, not a production-ready integration.
+This branch contains a partial implementation. It has not been built, typechecked, migrated against a disposable database, or exercised end-to-end in this environment. Do not treat it as complete or deploy it to production.
 
-## Implemented in code
+## Added
 
-- Dedicated feature branch and integration design documentation.
-- SQL migration for external reservation identity, Outlook integration state, email processing records, WhatsApp recipients and notification outbox.
-- Microsoft delegated OAuth start/callback/disconnect endpoints with encrypted token storage.
-- Microsoft Graph mailbox date-range scan and a manual preview/import API.
-- Conservative email parser that routes incomplete/ambiguous messages to review instead of guessing.
-- WhatsApp recipient create/list/update/delete API, test-template send endpoint and an outbox send endpoint.
-- Settings UI for Outlook connection, historical import preview/selection and WhatsApp recipients.
+- External reservation identifiers and sync metadata in the reservation schema and SQL migrations.
+- Microsoft delegated OAuth start/callback/disconnect with encrypted token persistence.
+- Graph mailbox date-range scan and manual historical preview/import UI.
+- Initial provider parsing based on real Outlook samples: Airbnb host confirmation, Airbnb itinerary-update notice, and Booking.com cancellation. Airbnb confirmation parsing extracts the `Total (EUR)` in the `Guest paid` section rather than the host payout. The canonical `calculateReceivedAmount()` and accounting/cleaning helpers are reused.
+- Existing reservation create/update routes enqueue WhatsApp notification events.
+- Recipient management endpoints and basic Settings UI, test-template send endpoint, WhatsApp delivery-status webhook and Meta signature verification.
+- Graph webhook validation/notification receipt endpoints and subscription creation endpoint.
+- Local/Vercel configuration guide in OUTLOOK-WHATSAPP-SETUP.md.
 
-## Not implemented / not verified — do not deploy
+## Still incomplete — do not enable automatic operation
 
-- Provider-specific, tested parsers for real Airbnb, Booking.com and Vrbo formats. The current parser only recognises a narrow ISO-date / EUR pattern and will send many real messages to review.
-- Applying confirmed reservation modifications and cancellations to existing reservations.
-- Automatic Graph subscriptions, webhook notification processing, delta reconciliation and subscription renewal. Import is manual only.
-- Wiring notification outbox events into every reservation create/update/cancel path.
-- Reliable scheduled outbox delivery, delivery-status webhook handling and bounded retry worker.
-- Per-recipient preference editing in the UI.
-- Transactional import writes and comprehensive concurrency/idempotency tests.
-- Local build, typecheck, migration, integration or end-to-end tests.
+- Graph webhook jobs are persisted, but there is no complete durable worker to fetch/process those jobs, no missed-notification delta reconciliation, and no subscription-renewal scheduler.
+- WhatsApp outbox delivery is only manually triggerable; the Vercel-compatible scheduled worker, atomic job claiming, delivery retries and cron authentication are not complete.
+- Provider parsing is not complete: Airbnb modification emails in the mailbox contain no changed itinerary details and must stay in review; Booking.com new reservation/modified messages need real fixtures; no Vrbo reservation lifecycle email was found in the connected mailbox, so Vrbo parsing is unverified.
+- The Settings UI does not yet expose all recipient notification/platform preferences or subscription health controls.
+- Historical import writes are not fully transactional. A concurrency-safe idempotency guarantee and stale-event handling need tests.
+- No automated unit/integration/e2e tests or successful Vercel build has been run.
+- The raw SQL migrations need to be applied to a disposable test database and reconciled with the project's Drizzle migration workflow.
 
-The branch is a work in progress. Do not point a production database at this migration, enable the historical import in production, or deploy this code to the live Vercel/Render projects until the missing work and tests are complete.
+## Safety
+
+- Use a separate local/test database.
+- Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` for historical imports.
+- Do not enable Graph subscriptions or Meta production webhooks until the missing workers and provider parsers are implemented and tested.
+- Never deploy this branch to the live Vercel projects or merge it to master in its current state.
