@@ -22,6 +22,7 @@ import {
 } from "@workspace/db";
 import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
+import { enqueueReservationNotification } from "../lib/reservation-notifications";
 
 const router: IRouter = Router();
 const DEFAULT_CLEANER_NAME = "Nevi";
@@ -272,6 +273,7 @@ router.post("/reservations", async (req, res) => {
   }).returning();
 
   await autoCreateCleaning(row.id, row.checkOut, row.nights);
+  await enqueueReservationNotification(row.id, "new");
 
   const taxConfigs = await db.select().from(taxConfigTable);
   res.status(201).json(mapReservation(row, taxConfigs));
@@ -341,6 +343,7 @@ router.put("/reservations/:id", async (req, res) => {
   }
 
   if (row.status === "active") await autoCreateCleaning(row.id, row.checkOut, row.nights);
+  await enqueueReservationNotification(row.id, row.status === "cancelled" ? "cancelled" : "modified");
 
   const taxConfigs = await db.select().from(taxConfigTable);
   res.json(mapReservation(row, taxConfigs));
