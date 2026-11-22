@@ -32,6 +32,10 @@ const formSchema = z.object({
     (value) => value === "" || value == null ? undefined : value,
     z.coerce.number().min(0).optional(),
   ),
+  guestServiceFee: z.preprocess(
+    (value) => value === "" || value == null ? undefined : value,
+    z.coerce.number().min(0).optional(),
+  ),
   platformFee: z.coerce.number().min(0),
   cleaningCost: z.coerce.number().min(0),
   guestsCount: z.coerce.number().int().min(1, "Mínimo 1 persona"),
@@ -1081,6 +1085,7 @@ export default function Reservations() {
       childrenCount: 0,
       babiesCount: 0,
       guestPaidAmount: undefined,
+      guestServiceFee: undefined,
       needsCrib: false,
       needsHighChair: false,
       needsBabyBath: false,
@@ -1106,6 +1111,7 @@ export default function Reservations() {
       grossAmount: res.grossAmount,
       bookingGrossAmount: res.bookingGrossAmount,
       guestPaidAmount: res.guestPaidAmount,
+      guestServiceFee: res.guestServiceFee,
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
       guestsCount: res.guestsCount,
@@ -1127,6 +1133,7 @@ export default function Reservations() {
     }
     const reservationData = {
       ...data,
+      guestServiceFee: data.platform === "vrbo" ? data.guestServiceFee : undefined,
       grossAmount: data.status === "cancelled" ? 0 : data.guestPaidAmount !== undefined
         ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs)
         : data.grossAmount,
@@ -1582,6 +1589,13 @@ export default function Reservations() {
                   <span className="text-sm text-muted-foreground">Bruto recibido estimado</span>
                   <span className="font-semibold">{formatCurrency(receivedAmountPreview)}</span>
                 </div>
+              </div>
+            )}
+            {watchedPlatform === "vrbo" && (
+              <div className="space-y-2 border-t border-border/40 pt-3">
+                <Label>Guest service fee (€)</Label>
+                <Input type="text" inputMode="decimal" {...register("guestServiceFee", { setValueAs: (value) => value === "" ? undefined : parseLocalizedNumber(value) })} placeholder="Importe indicado por Vrbo" />
+                <p className="text-xs text-muted-foreground">Introduce el importe exacto que muestra Vrbo. No se calcula a partir de otros importes.</p>
               </div>
             )}
             {watchedPlatform !== "own" && (
