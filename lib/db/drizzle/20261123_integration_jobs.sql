@@ -19,7 +19,6 @@ CREATE TABLE IF NOT EXISTS reservation_email_jobs (
   attempts integer NOT NULL DEFAULT 0,
   last_error text,
   processed_at timestamptz,
-  UNIQUE(subscription_id,resource)
 );
 
 CREATE INDEX IF NOT EXISTS reservation_email_jobs_pending_idx
@@ -28,3 +27,6 @@ CREATE INDEX IF NOT EXISTS reservation_email_jobs_pending_idx
 CREATE INDEX IF NOT EXISTS whatsapp_notification_outbox_delivery_idx
   ON whatsapp_notification_outbox(provider_message_id)
   WHERE provider_message_id IS NOT NULL;
+
+ALTER TABLE reservation_email_jobs DROP CONSTRAINT IF EXISTS reservation_email_jobs_subscription_id_resource_key;
+CREATE UNIQUE INDEX IF NOT EXISTS reservation_email_jobs_subscription_message_idx ON reservation_email_jobs(subscription_id,message_id) WHERE message_id IS NOT NULL;
