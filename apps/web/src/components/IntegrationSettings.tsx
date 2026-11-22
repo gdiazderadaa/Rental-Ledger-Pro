@@ -35,7 +35,12 @@ export function IntegrationSettings() {
     const d=await r.json(); if(!r.ok)return setMessage(d.error || "No se pudo conectar Outlook");
     window.location.href=d.url;
   };
-  const activateAutomaticSync=async()=>{\n    const r=await authFetch(API+"/api/integrations/outlook/subscription",{method:"POST"});\n    const d=await r.json();\n    setMessage(r.ok?"Sincronización automática activada hasta "+d.expiresAt:(d.error||"No se pudo crear la suscripción"));\n  };\n  const preview=async()=>{
+  const activateAutomaticSync=async()=>{
+    const r=await authFetch(API+"/api/integrations/outlook/subscription",{method:"POST"});
+    const d=await r.json();
+    setMessage(r.ok?"Sincronización automática activada hasta "+d.expiresAt:(d.error||"No se pudo crear la suscripción"));
+  };
+  const preview=async()=>{
     setBusy(true);setMessage("");setSelected([]);
     try{
       const r=await authFetch(`${API}/api/integrations/outlook/manual/preview`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform})});
