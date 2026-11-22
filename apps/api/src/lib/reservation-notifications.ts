@@ -6,7 +6,7 @@ export async function enqueueReservationNotification(reservationId: number, even
   const result = await pool.query("SELECT * FROM reservations WHERE id=$1", [reservationId]);
   const reservation = result.rows[0];
   if (!reservation) return;
-  const recipients = await pool.query("SELECT * FROM whatsapp_notification_recipients WHERE enabled=true");
+  const recipients = await pool.query("SELECT * FROM whatsapp_notification_recipients WHERE enabled=true AND consent_confirmed=true");
   const version = String(reservation.last_synced_at || reservation.created_at || new Date().toISOString());
   const parameters = [
     String(reservation.guest_name || ""),
