@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { authFetch } from "@/lib/auth-fetch";
 
 const API = ((import.meta.env as Record<string,string>).VITE_API_BASE_URL ?? "").replace(/\/$/,"");
-type PreviewItem = {messageId:string;subject:string;receivedAt:string;platform:string;status:string;reason?:string|null};
+type PreviewItem = {messageId:string;subject:string;receivedAt:string;platform:string;status:string;reason?:string|null;payload?:any};
 
 export function IntegrationSettings() {
   const [connected,setConnected]=useState(false);
@@ -62,6 +62,20 @@ export function IntegrationSettings() {
       setItems(current=>current.filter(x=>!selected.includes(x.messageId)));setSelected([]);
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
+  const updateReviewField=(id:number,key:string,value:any)=>setReviewItems(current=>current.map(item=>item.id===id?{...item,parsed_payload:{...(item.parsed_payload||{}),[key]:value}}:item));
+  const reprocessReview=async(item:any)=>{
+    const p=item.parsed_payload||{};
+    setBusy(true);
+    try{
+      const r=await authFetch(API+"/api/integrations/outlook/review/"+item.id+"/reprocess",{method:"POST",body:JSON.stringify({
+        guestName:p.guestName,checkIn:p.checkIn,checkOut:p.checkOut,guestPaidAmount:p.guestPaidAmount,
+        guestsCount:p.guestsCount,childrenCount:p.childrenCount
+      })});
+      const d=await r.json();if(!r.ok)throw new Error(d.error||"No se pudo reprocessar");
+      setMessage("Reserva importada correctamente. No se ha enviado ninguna notificación histórica.");
+      await load();
+    }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
+  };
   const ignoreReview=async(id:number)=>{
     const r=await authFetch(API+"/api/integrations/outlook/review/"+id+"/ignore",{method:"POST"});
     if(r.ok){setReviewItems(current=>current.filter(item=>item.id!==id));}
@@ -91,7 +105,21 @@ export function IntegrationSettings() {
         <p className="text-sm text-muted-foreground">Busca mensajes históricos de Airbnb, Booking.com y Vrbo. Analiza primero y selecciona qué importar.</p>
         <div className="border rounded-md p-3 space-y-2">
           <div className="flex items-center justify-between"><h4 className="font-semibold text-sm">Correos pendientes de revisión</h4><span className="text-xs text-muted-foreground">{reviewItems.length}</span></div>
-          {reviewItems.length===0?<p className="text-xs text-muted-foreground">No hay excepciones pendientes.</p>:reviewItems.map(item=><div key={item.id} className="flex items-start justify-between gap-2 border-t pt-2 text-sm"><span className="min-w-0"><strong>{item.platform||"Correo"} · {item.event_type||"evento"}</strong><br/>{item.subject}<br/><span className="text-xs text-muted-foreground">{item.error||"Datos incompletos"}</span></span><Button size="sm" variant="outline" onClick={()=>ignoreReview(item.id)}>Marcar revisado</Button></div>)}
+          {reviewItems.length===0?<p className="text-xs text-muted-foreground">No hay excepciones pendientes.</p>:reviewItems.map(item=>{
+            const p=item.parsed_payload||{};
+            return <div key={item.id} className="border-t pt-3 space-y-2 text-sm">
+              <div className="flex items-start justify-between gap-2"><span className="min-w-0"><strong>{item.platform||"Correo"} · {item.event_type||"evento"}</strong><br/>{item.subject}<br/><span className="text-xs text-muted-foreground">{item.error||"Datos incompletos"}</span></span><Button size="sm" variant="outline" onClick={()=>ignoreReview(item.id)}>Ignorar</Button></div>
+              {item.external_reservation_id?<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div><Label>Huésped</Label><Input value={p.guestName||""} onChange={e=>updateReviewField(item.id,"guestName",e.target.value)} placeholder="Nombre completo"/></div>
+                <div><Label>Total pagado por huésped (€)</Label><Input type="number" min="0" step="0.01" value={p.guestPaidAmount??""} onChange={e=>updateReviewField(item.id,"guestPaidAmount",e.target.value===""?"":Number(e.target.value))}/></div>
+                <div><Label>Entrada</Label><Input type="date" value={p.checkIn||""} onChange={e=>updateReviewField(item.id,"checkIn",e.target.value)}/></div>
+                <div><Label>Salida</Label><Input type="date" value={p.checkOut||""} onChange={e=>updateReviewField(item.id,"checkOut",e.target.value)}/></div>
+                <div><Label>Huéspedes</Label><Input type="number" min="1" step="1" value={p.guestsCount??1} onChange={e=>updateReviewField(item.id,"guestsCount",Number(e.target.value))}/></div>
+                <div><Label>Menores</Label><Input type="number" min="0" step="1" value={p.childrenCount??0} onChange={e=>updateReviewField(item.id,"childrenCount",Number(e.target.value))}/></div>
+                <div className="sm:col-span-2"><Button size="sm" disabled={busy} onClick={()=>reprocessReview(item)}>Guardar y crear/actualizar reserva</Button></div>
+              </div>:<p className="text-xs text-muted-foreground">Solicitud sin número de reserva confirmado. No se importará; espera al correo de confirmación.</p>}
+            </div>;
+          })}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -99,13 +127,13 @@ export function IntegrationSettings() {
           <div><Label>Hasta</Label><Input type="date" value={to} onChange={e=>setTo(e.target.value)}/></div>
           <div><Label>Plataforma</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="all">Todas</option><option value="airbnb">Airbnb</option><option value="booking">Booking.com</option><option value="vrbo">Vrbo</option></select></div>
         </div>
-        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!connected||busy} onClick={preview}>{busy?"Procesando...":"Analizar correos"}</Button><Button disabled={!selected.length||busy} onClick={importSelected}>Importar seleccionadas ({selected.length})</Button></div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!connected||busy} onClick={preview}>{busy?"Procesando...":"Analizar correos"}</Button><Button disabled={!selected.length||busy} onClick={importSelected}>Procesar seleccionadas ({selected.length})</Button></div>
         {message&&<p className="rounded-md bg-muted p-3 text-sm">{message}</p>}
         {items.length>0&&<div className="max-h-96 overflow-auto rounded-md border p-3 space-y-2">{items.map(item=><label key={item.messageId} className="flex gap-3 border-b last:border-0 pb-2 text-sm">
-          <input type="checkbox" disabled={item.status!=="ready"} checked={selected.includes(item.messageId)} onChange={e=>setSelected(current=>e.target.checked?[...current,item.messageId]:current.filter(x=>x!==item.messageId))}/>
+          <input type="checkbox" disabled={item.status==="duplicate"} checked={selected.includes(item.messageId)} onChange={e=>setSelected(current=>e.target.checked?[...current,item.messageId]:current.filter(x=>x!==item.messageId))}/>
           <span><strong>{item.platform} · {item.status}</strong><br/>{item.subject}<br/><span className="text-muted-foreground">{item.reason || item.receivedAt}</span></span>
         </label>)}</div>}
-        <p className="text-xs text-muted-foreground">La importación requiere INTEGRATION_IMPORT_ENABLED=true en local. Los mensajes incompletos quedan para revisión; los envíos históricos están desactivados por defecto.</p>
+        <p className="text-xs text-muted-foreground">La importación requiere INTEGRATION_IMPORT_ENABLED=true en local. Las solicitudes pendientes y los mensajes incompletos quedan para revisión; puedes completar los datos de una confirmación y reprocessarla. No se envían notificaciones históricas.</p>
       </section>
       <section className="border-t pt-5 space-y-3">
         <h3 className="font-semibold">Destinatarios de WhatsApp</h3>
