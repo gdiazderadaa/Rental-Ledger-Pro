@@ -355,7 +355,7 @@ async function runWhatsAppOutbox() {
   const claimed=await pool.query("WITH picked AS (SELECT id FROM whatsapp_notification_outbox WHERE status IN ('pending','sending') AND next_attempt_at<=now() AND attempts<5 ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE whatsapp_notification_outbox o SET status='sending',attempts=o.attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*");
   const results=[];
   for(const item of claimed.rows){
-    const recipient=await pool.query("SELECT phone_number FROM whatsapp_notification_recipients WHERE id=$1 AND enabled=true",[item.recipient_id]);
+    const recipient=await pool.query("SELECT phone_number FROM whatsapp_notification_recipients WHERE id=$1 AND enabled=true AND consent_confirmed=true",[item.recipient_id]);
     if(!recipient.rows[0]){await pool.query("UPDATE whatsapp_notification_outbox SET status='failed',last_error='Recipient disabled or deleted' WHERE id=$1",[item.id]);continue;}
     const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:recipient.rows[0].phone_number,type:"template",template:{name:item.template_name,language:{code:process.env.META_WHATSAPP_TEMPLATE_LANGUAGE||"en_GB"},components:[{type:"body",parameters:(item.template_parameters||[]).map((value:string)=>({type:"text",text:String(value)}))}]}})});
     const data=await response.json() as any;
