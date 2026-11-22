@@ -389,7 +389,7 @@ async function processOutlookJobs() {
   return {processed:results.length,results};
 }
 
-router.get("/integrations/cron",async(req,res)=>{
+integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
   const secret=process.env.CRON_SECRET||"";
   const authorization=String(req.headers.authorization||"");
   if(!secret || !constantTimeEqual(authorization,"Bearer "+secret)) return res.sendStatus(401);
