@@ -76,42 +76,61 @@ function parseMessage(message: any) {
   const subject = String(message.subject || "");
   const sender = String(message.from?.emailAddress?.address || "").toLowerCase();
   const body = htmlText(String(message.body?.content || ""));
-  const full = `${subject} ${body}`;
+  const full = subject + " " + body;
   let platform: "airbnb" | "booking" | "vrbo" | null = null;
-  if (/airbnb\./i.test(sender) || /airbnb/i.test(subject)) platform = "airbnb";
-  else if (/booking\.com/i.test(sender) || /booking\.com/i.test(subject)) platform = "booking";
+  if (/airbnb\\./i.test(sender) || /airbnb/i.test(subject)) platform = "airbnb";
+  else if (/booking\\.com/i.test(sender) || /booking\\.com/i.test(subject)) platform = "booking";
   else if (/vrbo|homeaway/i.test(sender) || /vrbo|homeaway/i.test(subject)) platform = "vrbo";
-  if (!platform) return { status:"ignored", reason:"No supported platform match" };
+  if (!platform) return { status:"ignored", reason:"No supported platform match", payload:null };
+  if (/invoice|payment reminder|security measure|newsletter|offers|novedades/i.test(subject)) return { status:"ignored", reason:"Not a reservation event", payload:null };
 
-  const cancelled = /cancelled|canceled|reservation cancelled|booking cancelled|cancelación/i.test(subject + " " + body.slice(0,500));
+  const cancelled = /cancelled|canceled|cancellation|reservation cancelled|booking cancelled|cancelación/i.test(subject + " " + body.slice(0,700));
   const modified = /reservation updated|booking modified|reservation changed|updated reservation|modificad[ao]/i.test(subject);
+  const confirmed = /reservation confirmed|new booking confirmed|new reservation|booking confirmation|reservation confirmation/i.test(subject + " " + body.slice(0,300));
   const eventType = cancelled ? "cancelled" : modified ? "modified" : "new";
-  const codePatterns = [
-    /\b(?:HM[A-Z0-9]{8,}|[A-Z0-9]{8,})\b/,
-    /(?:reservation|booking|confirmation)(?:\s+(?:number|id|code|#))?\s*[:#]?\s*([A-Z0-9-]{6,})/i,
-  ];
+  if (!cancelled && !modified && !confirmed) return {status:"ignored",reason:"No reservation lifecycle event",payload:null};
+
   let code: string | null = null;
-  for (const pattern of codePatterns) { const match = full.match(pattern); if (match) { code = match[1] || match[0]; break; } }
-  const isoDates = [...full.matchAll(/\b(20\d{2}-\d{2}-\d{2})\b/g)].map((m) => m[1]);
-  // Require an explicit guest-paid total. Never infer it from a payout, commission or nightly rate.
-  const moneyLabel = /(?:total\s+(?:paid\s+by\s+the\s+guest|guest\s+paid|price\s+paid)|guest\s+paid(?:\s+amount)?|amount\s+paid\s+by\s+guest|total\s+price)\s*[:：]?\s*(?:EUR\s*)?[€]?\s*([0-9][0-9.,]*)/i;
-  const money = full.match(moneyLabel);
-  const guestMatch = full.match(/(?:guest|guests|huéspedes|personas)\s*[:：]?\s*(\d{1,2})/i);
-  const nameMatch = full.match(/(?:guest name|guest|nombre del huésped)\s*[:：]?\s*([A-Z][^,.;]{1,60})/i);
-  const datesValid = isoDates.length >= 2 && isoDates[0] < isoDates[1];
-  const amountText = money ? money[1].replace(/\.(?=\d{3}(?:\D|$))/g,"").replace(",",".") : null;
-  const amount = amountText ? Number(amountText) : null;
-  const payload = {
-    platform, externalReservationId:code, eventType,
-    guestName:nameMatch?.[1]?.trim() || null,
-    checkIn:datesValid ? isoDates[0] : null,
-    checkOut:datesValid ? isoDates[1] : null,
-    guestsCount:guestMatch ? Number(guestMatch[1]) : null,
-    guestPaidAmount:Number.isFinite(amount) ? amount : null,
-    subject,
-  };
-  const complete = Boolean(code) && (cancelled || (datesValid && payload.guestName && amount !== null && amount >= 0));
-  return { status:complete ? "ready" : "review", reason:complete ? null : "Faltan identificador, fechas ISO, nombre o importe verificable", payload };
+  const codeMatch = full.match(/\\bHM[A-Z0-9]{8,}\\b/) || full.match(/(?:reservation number|reservation|confirmation number|booking number)\\s*[:#—-]?\\s*(\\d{8,12})/i) || subject.match(/\\((\\d{8,12}),/);
+  if (codeMatch) code = codeMatch[1] || codeMatch[0];
+
+  let guestName: string | null = null;
+  const airbnbName = subject.match(/reservation confirmed\\s*[-–]\\s*(.+?)\\s+arrives\\s+\\d{1,2}\\s+[A-Za-z]+/i)
+    || body.match(/Your reservation with (.+?) has been updated/i);
+  const bookingName = body.match(/reservation\\s+\\d{8,12}\\s+for\\s+(.+?)\\s+has been (?:successfully )?cancelled/i);
+  if (platform==="airbnb" && airbnbName) guestName=airbnbName[1].trim();
+  if (platform==="booking" && bookingName) guestName=bookingName[1].trim();
+
+  const monthMap:Record<string,number>={jan:1,january:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,diciembre:12};
+  const dateParts=[...body.matchAll(/(?:check[- ]?in|check[- ]?out)\\s*[:：]?\\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\\s*(\\d{1,2})\\s+([A-Za-z]+)(?:\\s+(20\\d{2}))?/gi)];
+  let checkIn:string|null=null,checkOut:string|null=null;
+  if(dateParts.length>=2){
+    const receivedYear=new Date(message.receivedDateTime||Date.now()).getUTCFullYear();
+    const inMonth=monthMap[String(dateParts[0][2]).toLowerCase()];
+    const outMonth=monthMap[String(dateParts[1][2]).toLowerCase()];
+    if(inMonth&&outMonth){
+      let inYear=Number(dateParts[0][3]||receivedYear);
+      let outYear=Number(dateParts[1][3]||inYear);
+      const received=new Date(message.receivedDateTime||Date.now());
+      if(!dateParts[0][3] && (inMonth<received.getUTCMonth()+1 || (inMonth===received.getUTCMonth()+1 && Number(dateParts[0][1])<received.getUTCDate()))) inYear++;
+      if(!dateParts[1][3] && (outMonth<inMonth || (outMonth===inMonth && Number(dateParts[1][1])<Number(dateParts[0][1])))) outYear++;
+      checkIn=inYear+"-"+String(inMonth).padStart(2,"0")+"-"+String(Number(dateParts[0][1])).padStart(2,"0");
+      checkOut=outYear+"-"+String(outMonth).padStart(2,"0")+"-"+String(Number(dateParts[1][1])).padStart(2,"0");
+    }
+  }
+  const guests=body.match(/(?:Guests|Guest count|Number of guests)\\s*[:：]?\\s*(\\d{1,2})\\s*(?:adults?)?/i);
+  let guestPaidAmount:number|null=null;
+  if(platform==="airbnb"){
+    const guestPaidSection=body.match(/Guest paid([\\s\\S]*?)(?:Host payout|You earn|$)/i)?.[1]||"";
+    const total=guestPaidSection.match(/Total\\s*\\(\\s*EUR\\s*\\)\\s*€?\\s*([0-9][0-9.,]*)/i);
+    if(total) guestPaidAmount=Number(total[1].replace(/\\.(?=\\d{3}(?:\\D|$))/g,"").replace(",","."));
+  } else {
+    const explicit=body.match(/(?:total amount paid by guest|total price paid by guest|guest paid total)\\s*[:：]?\\s*(?:EUR\\s*)?€?\\s*([0-9][0-9.,]*)/i);
+    if(explicit) guestPaidAmount=Number(explicit[1].replace(/\\.(?=\\d{3}(?:\\D|$))/g,"").replace(",","."));
+  }
+  const payload={platform,externalReservationId:code,eventType,guestName,checkIn,checkOut,guestsCount:guests?Number(guests[1]):null,guestPaidAmount,subject};
+  const complete=Boolean(code) && (cancelled || (Boolean(guestName&&checkIn&&checkOut&&guestPaidAmount!==null&&Number.isFinite(guestPaidAmount)&&guestPaidAmount>=0)));
+  return {status:complete?"ready":"review",reason:complete?null:"Faltan datos verificables de la reserva; requiere revisión",payload};
 }
 async function listMessages(from: string, to: string, platform?: string) {
   const start = new Date(`${from}T00:00:00.000Z`);
