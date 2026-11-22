@@ -177,17 +177,25 @@ export async function calculateReceivedAmount(platform: string, guestPaidAmount:
 
 export async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
   const today = new Date().toISOString().split("T")[0];
-  if (checkOut > today) return;
-
-  const existing = await db.select({ id: cleaningsTable.id })
-    .from(cleaningsTable)
+  const [existing] = await db.select().from(cleaningsTable)
     .where(eq(cleaningsTable.reservationId, reservationId));
-  if (existing.length > 0) return;
-
-  const dateObj = new Date(checkOut);
-  const year = dateObj.getFullYear();
-  const month = dateObj.getMonth() + 1;
+  const dateObj = new Date(`${checkOut}T00:00:00Z`);
+  const year = dateObj.getUTCFullYear();
+  const month = dateObj.getUTCMonth() + 1;
   const cost = await getCleaningCostFromDB(nights, checkOut);
+
+  if (existing) {
+    // Keep manually overridden prices and payment history, but keep the linked
+    // cleaning aligned with a reservation whose checkout date has changed.
+    await db.update(cleaningsTable).set({
+      date: checkOut,
+      year,
+      month,
+      ...(existing.isCustomPrice ? {} : { cost: cost.toString() }),
+    }).where(eq(cleaningsTable.id, existing.id));
+    return;
+  }
+  if (checkOut > today) return;
 
   await db.insert(cleaningsTable).values({
     date: checkOut,
