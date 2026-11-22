@@ -270,6 +270,7 @@ router.post("/reservations", async (req, res) => {
     notes: data.notes,
     year,
     month,
+    lastSyncedAt: new Date(),
   }).returning();
 
   await autoCreateCleaning(row.id, row.checkOut, row.nights);
@@ -335,6 +336,7 @@ router.put("/reservations/:id", async (req, res) => {
     notes: data.notes,
     year,
     month,
+    lastSyncedAt: new Date(),
   }).where(eq(reservationsTable.id, id)).returning();
 
   if (!row) {
