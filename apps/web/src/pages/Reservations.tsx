@@ -1073,6 +1073,7 @@ export default function Reservations() {
     setSaveError(null);
     reset({
       platform: "booking",
+      status: "active",
       grossAmount: 0,
       platformFee: 0,
       cleaningCost: 0,
