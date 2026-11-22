@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
+import { enqueueReservationNotification } from "../lib/reservation-notifications";
 
 export const integrationsPublicRouter = Router();
 const router = Router();
@@ -216,19 +217,6 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
 
-async function enqueueNotification(reservationId:number,eventType:"new"|"modified"|"cancelled") {
-  const reservation = await pool.query("SELECT * FROM reservations WHERE id=$1",[reservationId]);
-  if (!reservation.rows[0]) return;
-  const r=reservation.rows[0];
-  const recipients=await pool.query("SELECT * FROM whatsapp_notification_recipients WHERE enabled=true");
-  const version=String(r.last_synced_at || r.created_at || Date.now());
-  for (const recipient of recipients.rows) {
-    if (!recipient[`notify_${eventType}`] || !recipient.platforms.includes(r.platform)) continue;
-    await pool.query(`INSERT INTO whatsapp_notification_outbox(recipient_id,reservation_id,event_type,event_version,template_name,template_parameters)
-      VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT DO NOTHING`,
-      [recipient.id,reservationId,eventType,version,`reservation_${eventType}`,JSON.stringify([r.guest_name,r.check_in,r.check_out,String(r.guest_paid_amount ?? r.gross_amount),String(r.external_reservation_id || "")])]);
-  }
-}
 router.get("/integrations/whatsapp/recipients",async (_req,res)=>{
   const rows=await pool.query("SELECT id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms FROM whatsapp_notification_recipients ORDER BY id");
   res.json(rows.rows);
