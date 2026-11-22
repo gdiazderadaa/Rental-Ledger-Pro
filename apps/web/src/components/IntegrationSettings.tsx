@@ -35,7 +35,7 @@ export function IntegrationSettings() {
     const d=await r.json(); if(!r.ok)return setMessage(d.error || "No se pudo conectar Outlook");
     window.location.href=d.url;
   };
-  const preview=async()=>{
+  const activateAutomaticSync=async()=>{\n    const r=await authFetch(API+"/api/integrations/outlook/subscription",{method:"POST"});\n    const d=await r.json();\n    setMessage(r.ok?"Sincronización automática activada hasta "+d.expiresAt:(d.error||"No se pudo crear la suscripción"));\n  };\n  const preview=async()=>{
     setBusy(true);setMessage("");setSelected([]);
     try{
       const r=await authFetch(`${API}/api/integrations/outlook/manual/preview`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform})});
@@ -68,7 +68,7 @@ export function IntegrationSettings() {
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div><h3 className="font-semibold">Outlook</h3><p className="text-sm text-muted-foreground">{connected?"Cuenta conectada":"Cuenta no conectada"}</p></div>
-          <Button onClick={connect} disabled={connected}>Conectar Outlook</Button>
+          <div className="flex gap-2"><Button onClick={connect} disabled={connected}>Conectar Outlook</Button><Button variant="outline" onClick={activateAutomaticSync} disabled={!connected}>Activar sincronización</Button></div>
         </div>
         <p className="text-sm text-muted-foreground">Busca mensajes históricos de Airbnb, Booking.com y Vrbo. Analiza primero y selecciona qué importar.</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
