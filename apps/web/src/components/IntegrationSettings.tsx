@@ -19,7 +19,7 @@ export function IntegrationSettings() {
   const [message,setMessage]=useState("");
   const [recipients,setRecipients]=useState<any[]>([]);
   const [name,setName]=useState("");
-  const [phone,setPhone]=useState("");
+  const [phone,setPhone]=useState("");\n  const [consent,setConsent]=useState(false);
 
   const load=async()=>{
     const [status,people]=await Promise.all([
@@ -59,9 +59,9 @@ export function IntegrationSettings() {
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
   const add=async()=>{
-    const r=await authFetch(`${API}/api/integrations/whatsapp/recipients`,{method:"POST",body:JSON.stringify({displayName:name,phoneNumber:phone})});
+    const r=await authFetch(`${API}/api/integrations/whatsapp/recipients`,{method:"POST",body:JSON.stringify({displayName:name,phoneNumber:phone,consentConfirmed:consent})});
     const d=await r.json();if(!r.ok)return setMessage(d.error || "No se pudo añadir");
-    setName("");setPhone("");await load();
+    setName("");setPhone("");setConsent(false);await load();
   };
   const test=async(phoneNumber:string)=>{
     const r=await authFetch(`${API}/api/integrations/whatsapp/test`,{method:"POST",body:JSON.stringify({phoneNumber})});
@@ -91,7 +91,7 @@ export function IntegrationSettings() {
       </section>
       <section className="border-t pt-5 space-y-3">
         <h3 className="font-semibold">Destinatarios de WhatsApp</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2"><Input placeholder="Nombre" value={name} onChange={e=>setName(e.target.value)}/><Input placeholder="+447..." value={phone} onChange={e=>setPhone(e.target.value)}/><Button onClick={add} disabled={!name.trim()||!phone.trim()}>Añadir</Button></div>
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2"><Input placeholder="Nombre" value={name} onChange={e=>setName(e.target.value)}/><Input placeholder="+447..." value={phone} onChange={e=>setPhone(e.target.value)}/><Button onClick={add} disabled={!name.trim()||!phone.trim()||!consent}>Añadir</Button></div><label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Confirmo que este destinatario ha aceptado recibir notificaciones por WhatsApp.</label>
         {recipients.map(person=><div key={person.id} className="flex flex-wrap items-center justify-between gap-2 border rounded-md p-3 text-sm"><span><strong>{person.display_name}</strong><br/>{person.phone_number}</span><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>test(person.phone_number)}>Enviar prueba</Button><Button size="sm" variant="ghost" onClick={async()=>{await authFetch(`${API}/api/integrations/whatsapp/recipients/${person.id}`,{method:"DELETE"});await load();}}>Eliminar</Button></div></div>)}
         <p className="text-xs text-muted-foreground">Las pruebas usan hello_world. Para avisos de reservas necesitas plantillas aprobadas en Meta.</p>
       </section>
