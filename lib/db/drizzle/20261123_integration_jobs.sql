@@ -29,4 +29,5 @@ CREATE INDEX IF NOT EXISTS whatsapp_notification_outbox_delivery_idx
   WHERE provider_message_id IS NOT NULL;
 
 ALTER TABLE reservation_email_jobs DROP CONSTRAINT IF EXISTS reservation_email_jobs_subscription_id_resource_key;
-CREATE UNIQUE INDEX IF NOT EXISTS reservation_email_jobs_subscription_message_idx ON reservation_email_jobs(subscription_id,message_id) WHERE message_id IS NOT NULL;
+DROP INDEX IF EXISTS reservation_email_jobs_subscription_message_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS reservation_email_jobs_subscription_message_idx ON reservation_email_jobs(subscription_id,message_id);
