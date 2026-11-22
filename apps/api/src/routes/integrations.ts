@@ -200,6 +200,15 @@ integrationsPublicRouter.post("/integrations/whatsapp/webhook", async (req,res) 
   } catch(error){res.status(500).json({error:(error as Error).message});}
 });
 
+router.get("/integrations/outlook/review",async(_req,res)=>{
+  const result=await pool.query("SELECT id,platform,external_reservation_id,event_type,received_at,subject,sender,error,parsed_payload FROM reservation_email_messages WHERE status='review' ORDER BY received_at DESC LIMIT 100");
+  res.json(result.rows);
+});
+router.post("/integrations/outlook/review/:id/ignore",async(req,res)=>{
+  const result=await pool.query("UPDATE reservation_email_messages SET status='ignored',processed_at=now() WHERE id=$1 AND status='review' RETURNING id",[Number(req.params.id)]);
+  if(!result.rows[0]) return res.status(404).json({error:"Review item not found"});
+  res.json({ok:true});
+});
 router.get("/integrations/outlook/status", async (_req,res) => {
   const row = await integration();
   res.json({ connected:row?.status === "connected", mailbox:row?.mailbox_address || null, lastSyncAt:row?.last_sync_at || null });
