@@ -385,6 +385,40 @@ async function renewOutlookSubscriptions() {
   return results;
 }
 
+async function reconcileOutlookDelta() {
+  const row=await integration();
+  if(!row?.encrypted_access_token) return {scanned:0,status:"not_connected"};
+  let url:string|undefined=row.delta_link||GRAPH+"/me/mailFolders/inbox/messages/delta?$select=id,internetMessageId,subject,from,receivedDateTime,body";
+  let scanned=0, pages=0;
+  try{
+    while(url && pages<10){
+      const page=await graphGet(url);
+      for(const message of page.value||[]){
+        if(!message.id || message["@removed"]) continue;
+        await pool.query("INSERT INTO reservation_email_jobs(subscription_id,resource,message_id,change_type) VALUES('delta-reconcile',$1,$2,'updated') ON CONFLICT(subscription_id,message_id) DO NOTHING",
+          ["me/messages/"+message.id,message.id]);
+        scanned++;
+      }
+      url=page["@odata.nextLink"]||page["@odata.deltaLink"]||undefined;
+      if(page["@odata.nextLink"]){
+        await pool.query("UPDATE reservation_email_integrations SET delta_link=$1,updated_at=now() WHERE provider='microsoft_graph'",[url]);
+      }else if(page["@odata.deltaLink"]){
+        await pool.query("UPDATE reservation_email_integrations SET delta_link=$1,last_sync_at=now(),updated_at=now() WHERE provider='microsoft_graph'",[page["@odata.deltaLink"]]);
+        url=undefined;
+      }else{url=undefined;}
+      pages++;
+    }
+    return {scanned,pages,status:url?"continuing":"complete"};
+  }catch(error){
+    const message=(error as Error).message;
+    if(/410|syncstate|resync/i.test(message)){
+      await pool.query("UPDATE reservation_email_integrations SET delta_link=NULL,updated_at=now() WHERE provider='microsoft_graph'");
+      return {scanned,pages,status:"delta_reset"};
+    }
+    throw error;
+  }
+}
+
 async function processOutlookJobs() {
   const claimed=await pool.query("WITH picked AS (SELECT id FROM reservation_email_jobs WHERE status='pending' ORDER BY received_at LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE reservation_email_jobs j SET status='processing',attempts=j.attempts+1 FROM picked WHERE j.id=picked.id RETURNING j.*");
   const results=[];
@@ -415,9 +449,10 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
   if(!secret || !constantTimeEqual(authorization,"Bearer "+secret)) return res.sendStatus(401);
   try{
     const renewals=await renewOutlookSubscriptions();
+    const delta=await reconcileOutlookDelta();
     const outlook=await processOutlookJobs();
     const whatsapp=await runWhatsAppOutbox();
-    res.json({renewals,outlook,whatsapp});
+    res.json({renewals,delta,outlook,whatsapp});
   }catch(error){res.status(500).json({error:(error as Error).message});}
 });
 
