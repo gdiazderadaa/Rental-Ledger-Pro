@@ -352,7 +352,7 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
 async function runWhatsAppOutbox() {
   const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
   if(!token||!phoneId||!version) throw new Error("Meta WhatsApp Cloud API no está configurada.");
-  const claimed=await pool.query("WITH picked AS (SELECT id FROM whatsapp_notification_outbox WHERE status IN ('pending','sending') AND next_attempt_at<=now() AND attempts<5 ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE whatsapp_notification_outbox o SET status='sending',attempts=o.attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*");
+  const claimed=await pool.query("WITH picked AS (SELECT id FROM whatsapp_notification_outbox WHERE (status='pending' OR (status='sending' AND claimed_at<now()-interval '10 minutes')) AND next_attempt_at<=now() AND attempts<5 ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE whatsapp_notification_outbox o SET status='sending',claimed_at=now(),attempts=o.attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*");
   const results=[];
   for(const item of claimed.rows){
     const recipient=await pool.query("SELECT phone_number FROM whatsapp_notification_recipients WHERE id=$1 AND enabled=true AND consent_confirmed=true",[item.recipient_id]);
@@ -422,11 +422,11 @@ async function reconcileOutlookDelta() {
 }
 
 async function processOutlookJobs() {
-  const claimed=await pool.query("WITH picked AS (SELECT id FROM reservation_email_jobs WHERE status='pending' ORDER BY received_at LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE reservation_email_jobs j SET status='processing',attempts=j.attempts+1 FROM picked WHERE j.id=picked.id RETURNING j.*");
+  const claimed=await pool.query("WITH picked AS (SELECT id FROM reservation_email_jobs WHERE status='pending' OR (status='processing' AND updated_at<now()-interval '10 minutes') ORDER BY received_at LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE reservation_email_jobs j SET status='processing',updated_at=now(),attempts=j.attempts+1 FROM picked WHERE j.id=picked.id RETURNING j.*");
   const results=[];
   for(const job of claimed.rows){
     try{
-      if(!job.message_id){await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);continue;}
+      if(!job.message_id){await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now(),updated_at=now() WHERE id=$1",[job.id]);continue;}
       const message=await graphGet(GRAPH+"/me/messages/"+encodeURIComponent(job.message_id)+"?$select=id,internetMessageId,subject,from,receivedDateTime,body");
       const parsed=parseMessage(message);
       if(parsed.status==="ignored"){await pool.query("UPDATE reservation_email_jobs SET status='processed',processed_at=now() WHERE id=$1",[job.id]);continue;}
@@ -438,7 +438,7 @@ async function processOutlookJobs() {
       results.push({id:job.id,status:result.status});
     }catch(error){
       const attempts=Number(job.attempts);
-      await pool.query("UPDATE reservation_email_jobs SET status=$1,last_error=$2 WHERE id=$3",[attempts>=5?"failed":"pending",(error as Error).message,job.id]);
+      await pool.query("UPDATE reservation_email_jobs SET status=$1,last_error=$2,updated_at=now() WHERE id=$3",[attempts>=5?"failed":"pending",(error as Error).message,job.id]);
       results.push({id:job.id,status:"failed"});
     }
   }
