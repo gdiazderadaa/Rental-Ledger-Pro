@@ -1,0 +1,275 @@
+import { Router, type Request, type Response } from "express";
+import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
+import { pool } from "@workspace/db";
+
+export const integrationsPublicRouter = Router();
+const router = Router();
+const GRAPH = "https://graph.microsoft.com/v1.0";
+const SCOPES = "offline_access User.Read Mail.Read";
+
+function encryptionKey() {
+  const value = process.env.MS_TOKEN_ENCRYPTION_KEY || "";
+  if (!value) throw new Error("MS_TOKEN_ENCRYPTION_KEY is not configured");
+  const key = Buffer.from(value, "base64");
+  if (key.length !== 32) throw new Error("MS_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key");
+  return key;
+}
+function encrypt(value: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map((part) => part.toString("base64")).join(".");
+}
+function decrypt(value: string) {
+  const [iv, tag, data] = value.split(".").map((part) => Buffer.from(part, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+}
+function sha(value: string) { return createHash("sha256").update(value).digest("hex"); }
+function constantTimeEqual(a: string, b: string) {
+  const aa = Buffer.from(a); const bb = Buffer.from(b);
+  return aa.length === bb.length && timingSafeEqual(aa, bb);
+}
+function config() {
+  const tenant = process.env.MS_TENANT_ID || "common";
+  const clientId = process.env.MS_CLIENT_ID;
+  const secret = process.env.MS_CLIENT_SECRET;
+  const redirect = process.env.MS_REDIRECT_URI;
+  if (!clientId || !secret || !redirect) throw new Error("Microsoft OAuth configuration is incomplete");
+  return { tenant, clientId, secret, redirect };
+}
+async function integration() {
+  const result = await pool.query("SELECT * FROM reservation_email_integrations WHERE provider='microsoft_graph' LIMIT 1");
+  return result.rows[0] || null;
+}
+async function graphToken(refresh = true): Promise<string> {
+  const row = await integration();
+  if (!row?.encrypted_access_token) throw new Error("Outlook is not connected");
+  if (new Date(row.token_expires_at).getTime() > Date.now() + 120000) return decrypt(row.encrypted_access_token);
+  if (!refresh || !row.encrypted_refresh_token) throw new Error("Outlook token expired; reconnect Outlook");
+  const c = config();
+  const body = new URLSearchParams({ client_id:c.clientId, client_secret:c.secret, grant_type:"refresh_token", refresh_token:decrypt(row.encrypted_refresh_token), redirect_uri:c.redirect, scope:SCOPES });
+  const response = await fetch(`https://login.microsoftonline.com/${c.tenant}/oauth2/v2.0/token`, { method:"POST", headers:{ "content-type":"application/x-www-form-urlencoded" }, body });
+  const data = await response.json() as any;
+  if (!response.ok) throw new Error(data.error_description || "Microsoft token refresh failed");
+  await pool.query("UPDATE reservation_email_integrations SET encrypted_access_token=$1, encrypted_refresh_token=$2, token_expires_at=now()+($3 || ' seconds')::interval, status='connected', updated_at=now() WHERE provider='microsoft_graph'",
+    [encrypt(data.access_token), encrypt(data.refresh_token || decrypt(row.encrypted_refresh_token)), String(data.expires_in || 3600)]);
+  return data.access_token;
+}
+async function graphGet(url: string) {
+  const token = await graphToken();
+  const response = await fetch(url, { headers:{ authorization:`Bearer ${token}`, Prefer:'outlook.body-content-type="text"' } });
+  const data = await response.json() as any;
+  if (!response.ok) throw new Error(data.error?.message || `Microsoft Graph error ${response.status}`);
+  return data;
+}
+function htmlText(value: string) {
+  return value.replace(/<style[\s\S]*?<\/style>/gi," ").replace(/<script[\s\S]*?<\/script>/gi," ")
+    .replace(/<[^>]+>/g," ").replace(/&nbsp;/gi," ").replace(/&amp;/gi,"&")
+    .replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&#39;/g,"'").replace(/&quot;/g,'"')
+    .replace(/\s+/g," ").trim();
+}
+function parseMessage(message: any) {
+  const subject = String(message.subject || "");
+  const sender = String(message.from?.emailAddress?.address || "").toLowerCase();
+  const body = htmlText(String(message.body?.content || ""));
+  const full = `${subject} ${body}`;
+  let platform: "airbnb" | "booking" | "vrbo" | null = null;
+  if (/airbnb\./i.test(sender) || /airbnb/i.test(subject)) platform = "airbnb";
+  else if (/booking\.com/i.test(sender) || /booking\.com/i.test(subject)) platform = "booking";
+  else if (/vrbo|homeaway/i.test(sender) || /vrbo|homeaway/i.test(subject)) platform = "vrbo";
+  if (!platform) return { status:"ignored", reason:"No supported platform match" };
+
+  const cancelled = /cancelled|canceled|reservation cancelled|booking cancelled|cancelación/i.test(subject + " " + body.slice(0,500));
+  const modified = /reservation updated|booking modified|reservation changed|updated reservation|modificad[ao]/i.test(subject);
+  const eventType = cancelled ? "cancelled" : modified ? "modified" : "new";
+  const codePatterns = [
+    /\b(?:HM[A-Z0-9]{8,}|[A-Z0-9]{8,})\b/,
+    /(?:reservation|booking|confirmation)(?:\s+(?:number|id|code|#))?\s*[:#]?\s*([A-Z0-9-]{6,})/i,
+  ];
+  let code: string | null = null;
+  for (const pattern of codePatterns) { const match = full.match(pattern); if (match) { code = match[1] || match[0]; break; } }
+  const isoDates = [...full.matchAll(/\b(20\d{2}-\d{2}-\d{2})\b/g)].map((m) => m[1]);
+  const money = full.match(/(?:€|EUR\s?)(\s?\d[\d.,]*)|(\d[\d.,]*)\s?(?:€|EUR)/i);
+  const guestMatch = full.match(/(?:guest|guests|huéspedes|personas)\s*[:：]?\s*(\d{1,2})/i);
+  const nameMatch = full.match(/(?:guest name|guest|nombre del huésped)\s*[:：]?\s*([A-Z][^,.;]{1,60})/i);
+  const datesValid = isoDates.length >= 2 && isoDates[0] < isoDates[1];
+  const amountText = money ? (money[1] || money[2]).replace(/\s/g,"").replace(/\.(?=.*\.)/g,"").replace(",",".") : null;
+  const amount = amountText ? Number(amountText) : null;
+  const payload = {
+    platform, externalReservationId:code, eventType,
+    guestName:nameMatch?.[1]?.trim() || null,
+    checkIn:datesValid ? isoDates[0] : null,
+    checkOut:datesValid ? isoDates[1] : null,
+    guestsCount:guestMatch ? Number(guestMatch[1]) : null,
+    guestPaidAmount:Number.isFinite(amount) ? amount : null,
+    subject,
+  };
+  const complete = Boolean(code) && (cancelled || (datesValid && payload.guestName && amount !== null && amount >= 0));
+  return { status:complete ? "ready" : "review", reason:complete ? null : "Faltan identificador, fechas ISO, nombre o importe verificable", payload };
+}
+async function listMessages(from: string, to: string, platform?: string) {
+  const start = new Date(`${from}T00:00:00.000Z`);
+  const end = new Date(`${to}T23:59:59.999Z`);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new Error("Rango de fechas no válido");
+  const filter = `receivedDateTime ge ${start.toISOString()} and receivedDateTime le ${end.toISOString()}`;
+  let url: string | undefined = `${GRAPH}/me/messages?$top=100&$select=id,internetMessageId,subject,from,receivedDateTime,body&$filter=${encodeURIComponent(filter)}&$orderby=receivedDateTime desc`;
+  const messages: any[] = [];
+  while (url) {
+    const page = await graphGet(url);
+    messages.push(...(page.value || []));
+    url = page["@odata.nextLink"];
+    if (messages.length > 2000) break;
+  }
+  return messages.map((message) => ({ message, parsed:parseMessage(message) }))
+    .filter(({parsed}) => parsed.status !== "ignored" && (!platform || parsed.payload?.platform === platform));
+}
+
+router.get("/integrations/outlook/status", async (_req,res) => {
+  const row = await integration();
+  res.json({ connected:row?.status === "connected", mailbox:row?.mailbox_address || null, lastSyncAt:row?.last_sync_at || null });
+});
+router.get("/integrations/outlook/connect", async (_req,res) => {
+  try {
+    const c = config(); const state = randomBytes(32).toString("hex");
+    await pool.query(`INSERT INTO reservation_email_integrations(provider,oauth_state_hash,oauth_state_expires_at,status)
+      VALUES('microsoft_graph',$1,now()+interval '10 minutes','authorizing')
+      ON CONFLICT(provider) DO UPDATE SET oauth_state_hash=EXCLUDED.oauth_state_hash,oauth_state_expires_at=EXCLUDED.oauth_state_expires_at,status='authorizing'`, [sha(state)]);
+    const url = new URL(`https://login.microsoftonline.com/${c.tenant}/oauth2/v2.0/authorize`);
+    url.search = new URLSearchParams({ client_id:c.clientId,response_type:"code",redirect_uri:c.redirect,response_mode:"query",scope:SCOPES,state }).toString();
+    res.json({ url:url.toString() });
+  } catch(error) { res.status(500).json({error:(error as Error).message}); }
+});
+integrationsPublicRouter.get("/integrations/outlook/callback", async (req,res) => {
+  try {
+    if (req.query.error) return res.status(400).send("Microsoft authorization failed. Return to Rental Ledger Pro and try again.");
+    const state = String(req.query.state || ""); const code = String(req.query.code || "");
+    const row = await integration();
+    if (!row?.oauth_state_hash || !row.oauth_state_expires_at || new Date(row.oauth_state_expires_at).getTime() < Date.now() || !constantTimeEqual(sha(state),row.oauth_state_hash)) return res.status(400).send("Invalid or expired OAuth state.");
+    const c = config();
+    const response = await fetch(`https://login.microsoftonline.com/${c.tenant}/oauth2/v2.0/token`, {method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:c.clientId,client_secret:c.secret,grant_type:"authorization_code",code,redirect_uri:c.redirect,scope:SCOPES})});
+    const data = await response.json() as any;
+    if (!response.ok) throw new Error(data.error_description || "Token exchange failed");
+    const meResponse = await fetch(`${GRAPH}/me?$select=mail,userPrincipalName`,{headers:{authorization:`Bearer ${data.access_token}`}});
+    const me = await meResponse.json() as any;
+    await pool.query(`UPDATE reservation_email_integrations SET mailbox_address=$1,encrypted_access_token=$2,encrypted_refresh_token=$3,token_expires_at=now()+($4 || ' seconds')::interval,status='connected',oauth_state_hash=NULL,oauth_state_expires_at=NULL,updated_at=now() WHERE provider='microsoft_graph'`,
+      [me.mail || me.userPrincipalName,encrypt(data.access_token),encrypt(data.refresh_token),String(data.expires_in || 3600)]);
+    res.redirect(process.env.WEB_APP_URL ? `${process.env.WEB_APP_URL.replace(/\/$/,"")}/settings?outlook=connected` : "/settings");
+  } catch(error) { res.status(500).send((error as Error).message); }
+});
+router.post("/integrations/outlook/disconnect", async (_req,res) => {
+  await pool.query(`UPDATE reservation_email_integrations SET mailbox_address=NULL,encrypted_access_token=NULL,encrypted_refresh_token=NULL,token_expires_at=NULL,delta_link=NULL,status='disconnected' WHERE provider='microsoft_graph'`);
+  res.json({ok:true});
+});
+router.post("/integrations/outlook/manual/preview", async (req,res) => {
+  try {
+    const {from,to,platform} = req.body || {};
+    const items = await listMessages(String(from),String(to),platform);
+    const rows = [];
+    for (const item of items) {
+      const p = item.parsed;
+      const status = p.status === "ready" ? "ready" : "review";
+      const exists = p.payload?.externalReservationId ? await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2",[p.payload.platform,p.payload.externalReservationId]) : {rows:[]};
+      const duplicate = exists.rows.length > 0;
+      rows.push({messageId:item.message.id,subject:item.message.subject,receivedAt:item.message.receivedDateTime,platform:p.payload?.platform,status:duplicate?"duplicate":status,reason:p.reason,payload:p.payload});
+    }
+    res.json({total:rows.length,newCount:rows.filter(x=>x.status==="ready").length,duplicates:rows.filter(x=>x.status==="duplicate").length,review:rows.filter(x=>x.status==="review").length,items:rows});
+  } catch(error) { res.status(400).json({error:(error as Error).message}); }
+});
+router.post("/integrations/outlook/manual/import", async (req,res) => {
+  try {
+    if (process.env.INTEGRATION_IMPORT_ENABLED !== "true") return res.status(403).json({error:"Historical import is disabled. Set INTEGRATION_IMPORT_ENABLED=true for a local test environment."});
+    const ids = Array.isArray(req.body?.messageIds) ? req.body.messageIds.filter((x:any)=>typeof x==="string") : [];
+    if (!ids.length || ids.length > 500) return res.status(400).json({error:"Select between 1 and 500 messages."});
+    const from = String(req.body.from || ""); const to = String(req.body.to || "");
+    const all = await listMessages(from,to,req.body.platform);
+    const selected = all.filter(({message})=>ids.includes(message.id));
+    if (selected.length !== ids.length) return res.status(400).json({error:"Some selected messages are outside the requested range or no longer available."});
+    const outcomes = [];
+    for (const {message,parsed} of selected) {
+      const p = parsed.payload;
+      if (parsed.status !== "ready" || !p?.externalReservationId) { outcomes.push({messageId:message.id,status:"review",reason:parsed.reason}); continue; }
+      const exists = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2",[p.platform,p.externalReservationId]);
+      if (exists.rows.length) { outcomes.push({messageId:message.id,status:"duplicate"}); continue; }
+      if (p.eventType === "cancelled") { outcomes.push({messageId:message.id,status:"review",reason:"La cancelación requiere una reserva ya vinculada por identificador externo."}); continue; }
+      const nights = Math.round((Date.parse(p.checkOut+"T00:00:00Z")-Date.parse(p.checkIn+"T00:00:00Z"))/86400000);
+      if (nights < 1 || !p.guestName || !Number.isFinite(p.guestPaidAmount)) { outcomes.push({messageId:message.id,status:"review",reason:"Datos esenciales incompletos."}); continue; }
+      const comm = await pool.query("SELECT commission_percentage,payment_fee_percentage,commission_vat_percentage FROM platform_commission_config WHERE platform=$1",[p.platform]);
+      const defaults:any = {airbnb:[15.5,0,0],booking:[15,1.3,21],vrbo:[12,0,0]}[p.platform];
+      const c = comm.rows[0]; const cp=Number(c?.commission_percentage ?? defaults[0]); const fp=Number(c?.payment_fee_percentage ?? defaults[1]); const vp=Number(c?.commission_vat_percentage ?? defaults[2]);
+      const amount=Number(p.guestPaidAmount); const fee=Math.round((amount*cp/100)*100)/100+Math.round((amount*fp/100)*100)/100+Math.round(((amount*cp/100+amount*fp/100)*vp/100)*100)/100;
+      const gross=Math.round((amount-fee)*100)/100; const bookingDate=String(message.receivedDateTime).slice(0,10);
+      const inserted = await pool.query(`INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at)
+        VALUES($1,'active',$2,$3,$4,$5,$6,$7,$8,$8,$9,$10,0,$11,0,0,false,false,false,$12,$13,$14,$14,'outlook',now()) RETURNING id`,
+        [p.platform,p.guestName,bookingDate,p.checkIn,p.checkOut,nights,gross,amount,fee,gross,p.guestsCount || 1,Number(p.checkIn.slice(0,4)),Number(p.checkIn.slice(5,7)),p.externalReservationId]);
+      await pool.query(`INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,processed_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',processed_at=now()`,
+        [message.id,message.internetMessageId,p.platform,p.externalReservationId,p.eventType,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p)]);
+      if (process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true") await enqueueNotification(inserted.rows[0].id,"new");
+      outcomes.push({messageId:message.id,status:"imported",reservationId:inserted.rows[0].id});
+    }
+    res.json({outcomes,imported:outcomes.filter(x=>x.status==="imported").length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
+  } catch(error) { res.status(400).json({error:(error as Error).message}); }
+});
+
+async function enqueueNotification(reservationId:number,eventType:"new"|"modified"|"cancelled") {
+  const reservation = await pool.query("SELECT * FROM reservations WHERE id=$1",[reservationId]);
+  if (!reservation.rows[0]) return;
+  const r=reservation.rows[0];
+  const recipients=await pool.query("SELECT * FROM whatsapp_notification_recipients WHERE enabled=true");
+  const version=String(r.last_synced_at || r.created_at || Date.now());
+  for (const recipient of recipients.rows) {
+    if (!recipient[`notify_${eventType}`] || !recipient.platforms.includes(r.platform)) continue;
+    await pool.query(`INSERT INTO whatsapp_notification_outbox(recipient_id,reservation_id,event_type,event_version,template_name,template_parameters)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb) ON CONFLICT DO NOTHING`,
+      [recipient.id,reservationId,eventType,version,`reservation_${eventType}`,JSON.stringify([r.guest_name,r.check_in,r.check_out,String(r.guest_paid_amount ?? r.gross_amount),String(r.external_reservation_id || "")])]);
+  }
+}
+router.get("/integrations/whatsapp/recipients",async (_req,res)=>{
+  const rows=await pool.query("SELECT id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms FROM whatsapp_notification_recipients ORDER BY id");
+  res.json(rows.rows);
+});
+router.post("/integrations/whatsapp/recipients",async (req,res)=>{
+  const {displayName,phoneNumber,enabled=true,notifyNew=true,notifyModified=true,notifyCancelled=true,platforms=["airbnb","booking","vrbo"]}=req.body||{};
+  if(!displayName||!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Nombre y número E.164 (+prefijo internacional) obligatorios."});
+  const result=await pool.query(`INSERT INTO whatsapp_notification_recipients(display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms]);
+  res.status(201).json(result.rows[0]);
+});
+router.put("/integrations/whatsapp/recipients/:id",async (req,res)=>{
+  const {displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms}=req.body||{};
+  if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
+  const result=await pool.query(`UPDATE whatsapp_notification_recipients SET display_name=$1,phone_number=$2,enabled=$3,notify_new=$4,notify_modified=$5,notify_cancelled=$6,platforms=$7,updated_at=now() WHERE id=$8 RETURNING id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms,Number(req.params.id)]);
+  if(!result.rows[0]) return res.status(404).json({error:"Destinatario no encontrado"});
+  res.json(result.rows[0]);
+});
+router.delete("/integrations/whatsapp/recipients/:id",async (req,res)=>{
+  await pool.query("DELETE FROM whatsapp_notification_recipients WHERE id=$1",[Number(req.params.id)]); res.status(204).end();
+});
+router.post("/integrations/whatsapp/test",async (req,res)=>{
+  try {
+    const {phoneNumber}=req.body||{};
+    if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
+    const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
+    if(!token||!phoneId||!version) return res.status(503).json({error:"Falta configurar Meta WhatsApp Cloud API."});
+    const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phoneNumber,type:"template",template:{name:process.env.META_WHATSAPP_TEST_TEMPLATE || "hello_world",language:{code:"en_US"}}})});
+    const data=await response.json() as any;
+    if(!response.ok) return res.status(502).json({error:data.error?.message || "WhatsApp send failed"});
+    res.json({ok:true,messageId:data.messages?.[0]?.id});
+  } catch(error) {res.status(500).json({error:(error as Error).message});}
+});
+router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
+  const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
+  if(!token||!phoneId||!version) return res.status(503).json({error:"Meta WhatsApp Cloud API no está configurada."});
+  const pending=await pool.query(`SELECT o.*,r.phone_number FROM whatsapp_notification_outbox o JOIN whatsapp_notification_recipients r ON r.id=o.recipient_id WHERE o.status='pending' AND o.next_attempt_at<=now() ORDER BY o.id LIMIT 20 FOR UPDATE OF o SKIP LOCKED`);
+  const results=[];
+  for(const item of pending.rows) {
+    const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:item.phone_number,type:"template",template:{name:item.template_name,language:{code:process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB"},components:[{type:"body",parameters:(item.template_parameters||[]).map((text:string)=>({type:"text",text:String(text)}))}]}})});
+    const data=await response.json() as any;
+    if(response.ok) {await pool.query("UPDATE whatsapp_notification_outbox SET status='sent',provider_message_id=$1,sent_at=now(),attempts=attempts+1 WHERE id=$2",[data.messages?.[0]?.id,item.id]);results.push({id:item.id,status:"sent"});}
+    else {const attempts=Number(item.attempts)+1;await pool.query("UPDATE whatsapp_notification_outbox SET status=$1,attempts=$2,last_error=$3,next_attempt_at=now()+($4 || ' minutes')::interval WHERE id=$5",[attempts>=5?"failed":"pending",attempts,data.error?.message||"WhatsApp error",String(Math.min(60,2**attempts)),item.id]);results.push({id:item.id,status:"failed"});}
+  }
+  res.json({processed:results.length,results});
+});
+
+export default router;
