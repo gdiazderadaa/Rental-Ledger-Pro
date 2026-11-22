@@ -27,7 +27,7 @@ Set `MS_REDIRECT_URI=http://localhost:3000/api/integrations/outlook/callback`, `
 bash apps/api/scripts/apply-integration-migrations.sh
 ```
 
-The script first reconciles the missing baseline `platform_commission_config` table idempotently, then applies the four integration migrations. The database must already contain the application's base schema, including `reservations`, `guest_paid_amount`, and the expense-management tables. Never use this script against production.
+The script first reconciles quarterly recurring-expense support, missing reservation baseline columns, and the missing `platform_commission_config` table idempotently, then applies the four integration migrations. The database must already contain the application's base schema, including `reservations`, `guest_paid_amount`, and the expense-management tables. Never use this script against production.
 
 ## 4. Start the app
 
@@ -79,4 +79,4 @@ Vercel Cron does not run on a local process. Trigger the worker manually:
 curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/integrations/cron
 ```
 
-Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false) while validating historical import. Live notifications require explicit consent and approved Meta templates.
+Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false while validating historical import. Live notifications require explicit consent and approved Meta templates.
