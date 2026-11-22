@@ -278,7 +278,11 @@ router.post("/integrations/outlook/manual/preview", async (req,res) => {
 });
 async function applyReservationEmail(message:any, parsed:any, allowNotifications:boolean) {
   const p=parsed.payload;
-  if(parsed.status!=="ready" || !p?.externalReservationId) return {status:"review",reason:parsed.reason};
+  if(parsed.status!=="ready" || !p?.externalReservationId){
+    await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='review',error=EXCLUDED.error,parsed_payload=EXCLUDED.parsed_payload",
+      [message.id,message.internetMessageId,p?.platform||null,p?.externalReservationId||null,p?.eventType||null,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p||{}),parsed.reason||"Needs review"]);
+    return {status:"review",reason:parsed.reason};
+  }
   const processed=await pool.query("SELECT id FROM reservation_email_messages WHERE provider_message_id=$1",[message.id]);
   if(processed.rows.length) return {status:"duplicate"};
   const prior=await pool.query("SELECT received_at FROM reservation_email_messages WHERE platform=$1 AND external_reservation_id=$2 ORDER BY received_at DESC LIMIT 1",[p.platform,p.externalReservationId]);
