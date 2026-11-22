@@ -19,7 +19,7 @@ This branch contains the Outlook reservation import and WhatsApp notification im
 
 ## Database state
 
-Aiven development database: `rental-admin-dev` in project `rental-admin`, database `defaultdb`. Schema comparison found missing earlier baseline migrations: `booking_date`, `status`, `guest_paid_amount`, `platform_commission_config`, and quarterly recurring-expense support.
+Aiven development database: `rental-admin-dev` in project `rental-admin`, database `defaultdb`. Schema comparison found missing earlier baseline migrations: `booking_date`, `status`, `guest_paid_amount`, `platform_commission_config`, and quarterly recurring-expense support (`recurring_frequency` enum and monthly/quarterly/annual check).
 
 - Reconciled those baseline columns/table/enum/check constraint in development only, preserving existing reservation data and commission rows.
 - Seeded missing platform commission rows from production's current configuration; existing rows were not overwritten.
@@ -32,7 +32,7 @@ Aiven development database: `rental-admin-dev` in project `rental-admin`, databa
 
 ## Validation and remaining work
 
-- Build/typecheck must be rerun after the latest parser/UI changes. A previous CI run passed before these latest changes, so it is not evidence for the current branch tip.
+- GitHub Actions build checks passed on commit `f223ad0` (DB package check, API build, frontend typecheck and frontend build). The final parser adjustment after that run is being checked separately.
 - Real Booking.com confirmation email is structurally sparse; use review editor to supply missing guest/date/guest-paid values until a richer template sample exists.
 - Parser regression tests and full E2E with Microsoft Graph/Meta are still required.
 - The Vercel deployment pipeline previously hit deployment rate limits; no current Preview deployment is guaranteed.
