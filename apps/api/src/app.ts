@@ -31,7 +31,7 @@ app.use(
   })
 );
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ verify: (req, _res, buffer) => { (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer); } }));
 app.use(express.urlencoded({ extended: true }));
 
 // OAuth callback is public; all management routes remain behind basicAuth.
