@@ -13,7 +13,7 @@ export function IntegrationSettings() {
   const [from,setFrom]=useState("2026-01-01");
   const [to,setTo]=useState(new Date().toISOString().slice(0,10));
   const [platform,setPlatform]=useState("all");
-  const [items,setItems]=useState<PreviewItem[]>([]);
+  const [items,setItems]=useState<PreviewItem[]>([]);\n  const [reviewItems,setReviewItems]=useState<any[]>([]);
   const [selected,setSelected]=useState<string[]>([]);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
@@ -28,7 +28,7 @@ export function IntegrationSettings() {
       authFetch(`${API}/api/integrations/whatsapp/recipients`)
     ]);
     if(status.ok)setConnected((await status.json()).connected);
-    if(people.ok)setRecipients(await people.json());
+    if(people.ok)setRecipients(await people.json());\n    const review=await authFetch(`${API}/api/integrations/outlook/review`);\n    if(review.ok)setReviewItems(await review.json());
   };
   useEffect(()=>{load().catch(console.error);},[]);
   const connect=async()=>{
@@ -59,7 +59,7 @@ export function IntegrationSettings() {
       setItems(current=>current.filter(x=>!selected.includes(x.messageId)));setSelected([]);
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
-  const add=async()=>{
+  const ignoreReview=async(id:number)=>{\n    const r=await authFetch(API+"/api/integrations/outlook/review/"+id+"/ignore",{method:"POST"});\n    if(r.ok){setReviewItems(current=>current.filter(item=>item.id!==id));}\n  };\n  const add=async()=>{
     const r=await authFetch(`${API}/api/integrations/whatsapp/recipients`,{method:"POST",body:JSON.stringify({displayName:name,phoneNumber:phone,consentConfirmed:consent})});
     const d=await r.json();if(!r.ok)return setMessage(d.error || "No se pudo añadir");
     setName("");setPhone("");setConsent(false);await load();
@@ -82,6 +82,11 @@ export function IntegrationSettings() {
           <div className="flex gap-2"><Button onClick={connect} disabled={connected}>Conectar Outlook</Button><Button variant="outline" onClick={activateAutomaticSync} disabled={!connected}>Activar sincronización</Button></div>
         </div>
         <p className="text-sm text-muted-foreground">Busca mensajes históricos de Airbnb, Booking.com y Vrbo. Analiza primero y selecciona qué importar.</p>
+        <div className="border rounded-md p-3 space-y-2">
+          <div className="flex items-center justify-between"><h4 className="font-semibold text-sm">Correos pendientes de revisión</h4><span className="text-xs text-muted-foreground">{reviewItems.length}</span></div>
+          {reviewItems.length===0?<p className="text-xs text-muted-foreground">No hay excepciones pendientes.</p>:reviewItems.map(item=><div key={item.id} className="flex items-start justify-between gap-2 border-t pt-2 text-sm"><span className="min-w-0"><strong>{item.platform||"Correo"} · {item.event_type||"evento"}</strong><br/>{item.subject}<br/><span className="text-xs text-muted-foreground">{item.error||"Datos incompletos"}</span></span><Button size="sm" variant="outline" onClick={()=>ignoreReview(item.id)}>Marcar revisado</Button></div>)}
+        </div>
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div><Label>Desde</Label><Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></div>
           <div><Label>Hasta</Label><Input type="date" value={to} onChange={e=>setTo(e.target.value)}/></div>
