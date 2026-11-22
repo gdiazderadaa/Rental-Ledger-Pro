@@ -1,0 +1,95 @@
+import { useEffect, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { authFetch } from "@/lib/auth-fetch";
+
+const API = ((import.meta.env as Record<string,string>).VITE_API_BASE_URL ?? "").replace(/\/$/,"");
+type PreviewItem = {messageId:string;subject:string;receivedAt:string;platform:string;status:string;reason?:string|null};
+
+export function IntegrationSettings() {
+  const [connected,setConnected]=useState(false);
+  const [from,setFrom]=useState("2026-01-01");
+  const [to,setTo]=useState(new Date().toISOString().slice(0,10));
+  const [platform,setPlatform]=useState("all");
+  const [items,setItems]=useState<PreviewItem[]>([]);
+  const [selected,setSelected]=useState<string[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [recipients,setRecipients]=useState<any[]>([]);
+  const [name,setName]=useState("");
+  const [phone,setPhone]=useState("");
+
+  const load=async()=>{
+    const [status,people]=await Promise.all([
+      authFetch(`${API}/api/integrations/outlook/status`),
+      authFetch(`${API}/api/integrations/whatsapp/recipients`)
+    ]);
+    if(status.ok)setConnected((await status.json()).connected);
+    if(people.ok)setRecipients(await people.json());
+  };
+  useEffect(()=>{load().catch(console.error);},[]);
+  const connect=async()=>{
+    const r=await authFetch(`${API}/api/integrations/outlook/connect`);
+    const d=await r.json(); if(!r.ok)return setMessage(d.error || "No se pudo conectar Outlook");
+    window.location.href=d.url;
+  };
+  const preview=async()=>{
+    setBusy(true);setMessage("");setSelected([]);
+    try{
+      const r=await authFetch(`${API}/api/integrations/outlook/manual/preview`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform})});
+      const d=await r.json();if(!r.ok)throw new Error(d.error || "Error");
+      setItems(d.items || []);setMessage(`Analizados: ${d.total}; nuevos posibles: ${d.newCount}; duplicados: ${d.duplicates}; revisión: ${d.review}`);
+    }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
+  };
+  const importSelected=async()=>{
+    if(!selected.length || !confirm(`¿Importar ${selected.length} mensajes seleccionados? No se enviarán WhatsApp históricos.`))return;
+    setBusy(true);
+    try{
+      const r=await authFetch(`${API}/api/integrations/outlook/manual/import`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform,messageIds:selected})});
+      const d=await r.json();if(!r.ok)throw new Error(d.error || "Error al importar");
+      setMessage(`Importadas: ${d.imported}; duplicadas: ${d.duplicates}; revisión: ${d.review}`);
+      setItems(current=>current.filter(x=>!selected.includes(x.messageId)));setSelected([]);
+    }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
+  };
+  const add=async()=>{
+    const r=await authFetch(`${API}/api/integrations/whatsapp/recipients`,{method:"POST",body:JSON.stringify({displayName:name,phoneNumber:phone})});
+    const d=await r.json();if(!r.ok)return setMessage(d.error || "No se pudo añadir");
+    setName("");setPhone("");await load();
+  };
+  const test=async(phoneNumber:string)=>{
+    const r=await authFetch(`${API}/api/integrations/whatsapp/test`,{method:"POST",body:JSON.stringify({phoneNumber})});
+    const d=await r.json();setMessage(r.ok?`Prueba enviada: ${d.messageId || "OK"}`:(d.error || "Error WhatsApp"));
+  };
+  return <Card className="shadow-sm">
+    <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de reservas y WhatsApp</CardTitle></CardHeader>
+    <CardContent className="p-6 space-y-6">
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div><h3 className="font-semibold">Outlook</h3><p className="text-sm text-muted-foreground">{connected?"Cuenta conectada":"Cuenta no conectada"}</p></div>
+          <Button onClick={connect} disabled={connected}>Conectar Outlook</Button>
+        </div>
+        <p className="text-sm text-muted-foreground">Busca mensajes históricos de Airbnb, Booking.com y Vrbo. Analiza primero y selecciona qué importar.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div><Label>Desde</Label><Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></div>
+          <div><Label>Hasta</Label><Input type="date" value={to} onChange={e=>setTo(e.target.value)}/></div>
+          <div><Label>Plataforma</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={platform} onChange={e=>setPlatform(e.target.value)}><option value="all">Todas</option><option value="airbnb">Airbnb</option><option value="booking">Booking.com</option><option value="vrbo">Vrbo</option></select></div>
+        </div>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!connected||busy} onClick={preview}>{busy?"Procesando...":"Analizar correos"}</Button><Button disabled={!selected.length||busy} onClick={importSelected}>Importar seleccionadas ({selected.length})</Button></div>
+        {message&&<p className="rounded-md bg-muted p-3 text-sm">{message}</p>}
+        {items.length>0&&<div className="max-h-96 overflow-auto rounded-md border p-3 space-y-2">{items.map(item=><label key={item.messageId} className="flex gap-3 border-b last:border-0 pb-2 text-sm">
+          <input type="checkbox" disabled={item.status!=="ready"} checked={selected.includes(item.messageId)} onChange={e=>setSelected(current=>e.target.checked?[...current,item.messageId]:current.filter(x=>x!==item.messageId))}/>
+          <span><strong>{item.platform} · {item.status}</strong><br/>{item.subject}<br/><span className="text-muted-foreground">{item.reason || item.receivedAt}</span></span>
+        </label>)}</div>}
+        <p className="text-xs text-muted-foreground">La importación requiere INTEGRATION_IMPORT_ENABLED=true en local. Los mensajes incompletos quedan para revisión; los envíos históricos están desactivados por defecto.</p>
+      </section>
+      <section className="border-t pt-5 space-y-3">
+        <h3 className="font-semibold">Destinatarios de WhatsApp</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2"><Input placeholder="Nombre" value={name} onChange={e=>setName(e.target.value)}/><Input placeholder="+447..." value={phone} onChange={e=>setPhone(e.target.value)}/><Button onClick={add} disabled={!name.trim()||!phone.trim()}>Añadir</Button></div>
+        {recipients.map(person=><div key={person.id} className="flex flex-wrap items-center justify-between gap-2 border rounded-md p-3 text-sm"><span><strong>{person.display_name}</strong><br/>{person.phone_number}</span><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>test(person.phone_number)}>Enviar prueba</Button><Button size="sm" variant="ghost" onClick={async()=>{await authFetch(`${API}/api/integrations/whatsapp/recipients/${person.id}`,{method:"DELETE"});await load();}}>Eliminar</Button></div></div>)}
+        <p className="text-xs text-muted-foreground">Las pruebas usan hello_world. Para avisos de reservas necesitas plantillas aprobadas en Meta.</p>
+      </section>
+    </CardContent>
+  </Card>;
+}
