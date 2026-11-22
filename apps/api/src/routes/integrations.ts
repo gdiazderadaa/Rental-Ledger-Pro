@@ -311,7 +311,7 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
       }
       await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,now()) ON CONFLICT(provider_message_id) DO NOTHING",
         [message.id,message.internetMessageId,p.platform,p.externalReservationId,p.eventType,message.receivedDateTime,message.subject,message.from?.emailAddress?.address,JSON.stringify(p)]);
-      if (process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS !== "false") await enqueueReservationNotification(reservationId,p.eventType);
+      if (process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true") await enqueueReservationNotification(reservationId,p.eventType);
       outcomes.push({messageId:message.id,status:found.rows[0]?(p.eventType==="cancelled"?"cancelled":"updated"):"imported",reservationId});
     }
     res.json({outcomes,imported:outcomes.filter(x=>x.status==="imported").length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
