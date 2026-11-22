@@ -64,6 +64,11 @@ export function IntegrationSettings() {
     const d=await r.json();if(!r.ok)return setMessage(d.error || "No se pudo añadir");
     setName("");setPhone("");setConsent(false);await load();
   };
+  const updateRecipient=async(person:any,key:string,value:any)=>{
+    const payload={displayName:person.display_name,phoneNumber:person.phone_number,enabled:person.enabled,notifyNew:person.notify_new,notifyModified:person.notify_modified,notifyCancelled:person.notify_cancelled,platforms:person.platforms,[key]:value};
+    const r=await authFetch(API+"/api/integrations/whatsapp/recipients/"+person.id,{method:"PUT",body:JSON.stringify(payload)});
+    const d=await r.json();if(!r.ok){setMessage(d.error||"No se pudo actualizar el destinatario");return;}await load();
+  };
   const test=async(phoneNumber:string)=>{
     const r=await authFetch(`${API}/api/integrations/whatsapp/test`,{method:"POST",body:JSON.stringify({phoneNumber})});
     const d=await r.json();setMessage(r.ok?`Prueba enviada: ${d.messageId || "OK"}`:(d.error || "Error WhatsApp"));
@@ -93,7 +98,7 @@ export function IntegrationSettings() {
       <section className="border-t pt-5 space-y-3">
         <h3 className="font-semibold">Destinatarios de WhatsApp</h3>
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2"><Input placeholder="Nombre" value={name} onChange={e=>setName(e.target.value)}/><Input placeholder="+447..." value={phone} onChange={e=>setPhone(e.target.value)}/><Button onClick={add} disabled={!name.trim()||!phone.trim()||!consent}>Añadir</Button></div><label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Confirmo que este destinatario ha aceptado recibir notificaciones por WhatsApp.</label>
-        {recipients.map(person=><div key={person.id} className="flex flex-wrap items-center justify-between gap-2 border rounded-md p-3 text-sm"><span><strong>{person.display_name}</strong><br/>{person.phone_number}</span><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>test(person.phone_number)}>Enviar prueba</Button><Button size="sm" variant="ghost" onClick={async()=>{await authFetch(`${API}/api/integrations/whatsapp/recipients/${person.id}`,{method:"DELETE"});await load();}}>Eliminar</Button></div></div>)}
+        {recipients.map(person=><div key={person.id} className="space-y-3 border rounded-md p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><span><strong>{person.display_name}</strong><br/>{person.phone_number}</span><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>test(person.phone_number)}>Enviar prueba</Button><Button size="sm" variant="ghost" onClick={async()=>{await authFetch(`${API}/api/integrations/whatsapp/recipients/${person.id}`,{method:"DELETE"});await load();}}>Eliminar</Button></div></div><div className="flex flex-wrap gap-4 text-xs"><label className="flex gap-1 items-center"><input type="checkbox" checked={person.enabled} onChange={e=>updateRecipient(person,"enabled",e.target.checked)}/>Activo</label><label className="flex gap-1 items-center"><input type="checkbox" checked={person.notify_new} onChange={e=>updateRecipient(person,"notifyNew",e.target.checked)}/>Nuevas</label><label className="flex gap-1 items-center"><input type="checkbox" checked={person.notify_modified} onChange={e=>updateRecipient(person,"notifyModified",e.target.checked)}/>Modificaciones</label><label className="flex gap-1 items-center"><input type="checkbox" checked={person.notify_cancelled} onChange={e=>updateRecipient(person,"notifyCancelled",e.target.checked)}/>Cancelaciones</label></div></div>)}
         <p className="text-xs text-muted-foreground">Las pruebas usan hello_world. Para avisos de reservas necesitas plantillas aprobadas en Meta.</p>
       </section>
     </CardContent>
