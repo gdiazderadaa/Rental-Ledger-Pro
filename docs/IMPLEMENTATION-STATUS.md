@@ -19,11 +19,14 @@ This branch contains the Outlook reservation import and WhatsApp notification im
 
 ## Database state
 
-Aiven development database: `rental-admin-dev` in project `rental-admin`, database `defaultdb`. It was forked from production, but schema inspection found one baseline difference: production had `platform_commission_config`, development did not.
+Aiven development database: `rental-admin-dev` in project `rental-admin`, database `defaultdb`. Schema comparison found missing earlier baseline migrations: `booking_date`, `status`, `guest_paid_amount`, `platform_commission_config`, and quarterly recurring-expense support.
 
-- Added that missing table to development only.
-- Seeded missing platform rows using production's current values; existing rows are not overwritten.
-- Applied the four Outlook/WhatsApp integration migrations to development only.
+- Reconciled those baseline columns/table/enum/check constraint in development only, preserving existing reservation data and commission rows.
+- Seeded missing platform commission rows from production's current configuration; existing rows were not overwritten.
+- Applied all four Outlook/WhatsApp integration migrations to development only.
+- Compared all 116 existing-table column definitions against production: every production column matches; development has only the four expected Outlook sync columns extra.
+- Compared base-table indexes: all production indexes match; development has the expected external-reservation unique index extra.
+- Constraint comparison confirmed matching business constraints; generated PostgreSQL NOT NULL constraint names differ due to table recreation/fork history.
 - Production was queried read-only and not modified.
 - The local migration script now includes an idempotent baseline reconciliation migration before the integration migrations.
 
