@@ -25,7 +25,7 @@ jobs:
         run: pnpm --filter api exec tsc -p ../../lib/db/tsconfig.json
       - name: Build API
         run: pnpm --filter api build
-      - name: Typecheck frontend
+      - name: Typecheck API\n        run: pnpm --filter api exec tsc --noEmit -p tsconfig.json\n      - name: Typecheck frontend
         run: pnpm --filter web typecheck
       - name: Build frontend
         run: pnpm --filter web build
