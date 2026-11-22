@@ -20,7 +20,7 @@ This branch contains a substantial integration implementation, but it is not yet
 ## Remaining blockers — do not deploy as production-ready
 
 - **Provider coverage is incomplete.** The mailbox contained an Airbnb confirmation and update, plus Booking.com cancellations. The Airbnb update email only says the itinerary has changed; it contains no new dates or guest-paid total, so it is deliberately sent to review. No actual Booking.com new-reservation email or Vrbo reservation lifecycle email was available as a fixture. Those parsers still need real examples and tests.
-- **Exception review is incomplete.** Ambiguous emails are persisted as review records, but the Settings UI does not yet provide a full review queue to correct/approve/reject them.
+- **Exception review is basic.** Ambiguous emails are persisted and shown in Settings, where they can be marked reviewed. Inline correction/approval and reprocessing with corrected fields are not yet available.
 - **Recipient preferences are only partly surfaced.** The API stores per-event/platform preferences, but the Settings UI currently adds/removes recipients without exposing all those toggles.
 - **Cleaning behaviour still needs regression tests.** Imported reservations now use the existing configured cleaning-cost lookup for the reservation-level forecast, and past checkouts call the existing cleaning helper. Existing cleaning records should be checked when a modified reservation changes its dates.
 - **Migrations are raw SQL files.** They must be applied in order to a disposable PostgreSQL database and then validated against the Drizzle schema.
