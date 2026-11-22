@@ -287,7 +287,15 @@ async function applyReservationEmail(message:any, parsed:any, allowNotifications
   if(processed.rows.length) return {status:"duplicate"};
   const prior=await pool.query("SELECT received_at FROM reservation_email_messages WHERE platform=$1 AND external_reservation_id=$2 ORDER BY received_at DESC LIMIT 1",[p.platform,p.externalReservationId]);
   if(prior.rows[0] && new Date(prior.rows[0].received_at).getTime()>=new Date(message.receivedDateTime).getTime()) return {status:"stale"};
-  const found=await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[p.platform,p.externalReservationId]);
+  let found=await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[p.platform,p.externalReservationId]);
+  if(!found.rows[0] && p.eventType!=="cancelled" && p.guestName && p.checkIn && p.checkOut){
+    const possible=await pool.query("SELECT id FROM reservations WHERE platform=$1 AND lower(trim(guest_name))=lower(trim($2)) AND check_in=$3 AND check_out=$4 AND status='active' LIMIT 2",[p.platform,p.guestName,p.checkIn,p.checkOut]);
+    if(possible.rows.length>1) return {status:"review",reason:"Hay varias reservas manuales posibles; vinculación externa ambigua."};
+    if(possible.rows.length===1){
+      await pool.query("UPDATE reservations SET external_reservation_id=$1,external_confirmation_code=$1,sync_source='outlook',last_synced_at=$2 WHERE id=$3",[p.externalReservationId,message.receivedDateTime,possible.rows[0].id]);
+      found=possible;
+    }
+  }
   let reservationId:number;
   if(p.eventType==="cancelled"){
     if(!found.rows[0]) return {status:"review",reason:"No existe una reserva vinculada para aplicar esta cancelación."};
