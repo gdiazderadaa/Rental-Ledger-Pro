@@ -4,7 +4,6 @@ import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 import { getCleaningCostFromDB } from "../lib/pricing";
-import { getCleaningCostFromDB } from "../lib/pricing";
 
 export const integrationsPublicRouter = Router();
 const router = Router();
@@ -74,6 +73,17 @@ function htmlText(value: string) {
     .replace(/&lt;/gi,"<").replace(/&gt;/gi,">").replace(/&#39;/g,"'").replace(/&quot;/g,'"')
     .replace(/\s+/g," ").trim();
 }
+function parseMoney(value: string): number | null {
+  const normalized = value.trim().replace(/[^0-9,.-]/g, "");
+  if (!normalized) return null;
+  const decimalComma = normalized.lastIndexOf(",") > normalized.lastIndexOf(".");
+  const canonical = decimalComma
+    ? normalized.replace(/\./g, "").replace(",", ".")
+    : normalized.replace(/,(?=\d{3}(?:\D|$))/g, "");
+  const amount = Number(canonical);
+  return Number.isFinite(amount) ? amount : null;
+}
+
 function parseMessage(message: any) {
   const subject = String(message.subject || "");
   const sender = String(message.from?.emailAddress?.address || "").toLowerCase();
@@ -81,58 +91,98 @@ function parseMessage(message: any) {
   const full = subject + " " + body;
   let platform: "airbnb" | "booking" | "vrbo" | null = null;
   if (/airbnb\./i.test(sender) || /airbnb/i.test(subject)) platform = "airbnb";
-  else if (/booking\.com/i.test(sender) || /booking\.com/i.test(subject)) platform = "booking";
-  else if (/vrbo|homeaway/i.test(sender) || /vrbo|homeaway/i.test(subject)) platform = "vrbo";
+  else if (/booking\.com/i.test(sender) || /booking\.com/i.test(subject) || /booking confirmation/i.test(body)) platform = "booking";
+  else if (/vrbo|homeaway/i.test(sender) || /vrbo|homeaway/i.test(subject) || /vrbo\.com/i.test(body)) platform = "vrbo";
   if (!platform) return { status:"ignored", reason:"No supported platform match", payload:null };
   if (/invoice|payment reminder|security measure|newsletter|offers|novedades/i.test(subject)) return { status:"ignored", reason:"Not a reservation event", payload:null };
 
-  const cancelled = /cancelled|canceled|cancellation|reservation cancelled|booking cancelled|cancelación/i.test(subject + " " + body.slice(0,700));
-  const modified = /reservation updated|booking modified|reservation changed|updated reservation|modificad[ao]/i.test(subject);
-  const confirmed = /reservation confirmed|new booking confirmed|new reservation|booking confirmation|reservation confirmation/i.test(subject + " " + body.slice(0,300));
+  const bookingRequest = platform === "booking" && /new booking request|booking request|accept or decline/i.test(subject + " " + body.slice(0,900));
+  const cancelled = /cancelled|canceled|cancellation|reservation cancelled|booking cancelled|cancelación|reserva cancelada/i.test(subject + " " + body.slice(0,900));
+  const modified = /reservation updated|booking modified|reservation changed|updated reservation|modificad[ao]|reserva modificada/i.test(subject);
+  const vrboConfirmed = platform === "vrbo" && /tu reserva está confirmada|reserva inmediata|instant booking accepted|booking confirmed/i.test(subject + " " + body.slice(0,500));
+  const confirmed = vrboConfirmed || /reservation confirmed|new booking confirmed|new booking!|new reservation|booking confirmation|reservation confirmation|booking confirmed/i.test(subject + " " + body.slice(0,500));
   const eventType = cancelled ? "cancelled" : modified ? "modified" : "new";
-  if (!cancelled && !modified && !confirmed) return {status:"ignored",reason:"No reservation lifecycle event",payload:null};
+  if (bookingRequest) {
+    // Booking request emails are not bookings. Keep them in review as pending evidence only.
+  } else if (!cancelled && !modified && !confirmed) {
+    return {status:"ignored",reason:"No reservation lifecycle event",payload:null};
+  }
 
   let code: string | null = null;
-  const codeMatch = full.match(/\bHM[A-Z0-9]{8,}\b/) || full.match(/(?:reservation number|reservation|confirmation number|booking number)\s*[:#—-]?\s*(\d{8,12})/i) || subject.match(/\((\d{8,12}),/);
+  const vrboCode = full.match(/\bHA-[A-Z0-9]{5,}\b/i);
+  const codeMatch = vrboCode || full.match(/\bHM[A-Z0-9]{8,}\b/) ||
+    full.match(/(?:reservation number|reservation|confirmation number|booking number|booking confirmation)\s*[:#—-]?\s*(\d{8,12})/i) ||
+    subject.match(/\((\d{8,12}),/);
   if (codeMatch) code = codeMatch[1] || codeMatch[0];
 
   let guestName: string | null = null;
   const airbnbName = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i);
-  const bookingName = body.match(/reservation(?:\s+number)?\s+\d{8,12}\s+for\s+(.+?)\s+has been (?:successfully )?cancelled/i);
+  const bookingName = body.match(/(?:guest name|name of guest|guest)\s*[:：]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i)
+    || body.match(/reservation(?:\s+number)?\s+\d{8,12}\s+for\s+(.+?)\s+has been (?:successfully )?cancelled/i);
+  const vrboName = subject.match(/(?:reserva inmediata|instant booking)\s+de\s+(.+?)\s*:/i)
+    || body.match(/Nombre del viajero\s*\|?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i);
   if (platform==="airbnb" && airbnbName) guestName=airbnbName[1].trim();
   if (platform==="booking" && bookingName) guestName=bookingName[1].trim();
+  if (platform==="vrbo" && vrboName) guestName=vrboName[1].trim();
 
-  const monthMap:Record<string,number>={jan:1,january:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,diciembre:12};
-  const dateParts=[...body.matchAll(/(?:check[- ]?in|check[- ]?out)\s*[:：]?\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*(\d{1,2})\s+([A-Za-z]+)(?:\s+(20\d{2}))?/gi)];
+  const monthMap:Record<string,number>={jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
   let checkIn:string|null=null,checkOut:string|null=null;
+  const dateParts=[...body.matchAll(/(?:check[- ]?in|check[- ]?out)\s*[:：]?\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*(\d{1,2})\s+([A-Za-záéíóú]+)(?:\s+(20\d{2}))?/gi)];
   if(dateParts.length>=2){
-    const receivedYear=new Date(message.receivedDateTime||Date.now()).getUTCFullYear();
+    const received=new Date(message.receivedDateTime||Date.now());
+    const receivedYear=received.getUTCFullYear();
     const inMonth=monthMap[String(dateParts[0][2]).toLowerCase()];
     const outMonth=monthMap[String(dateParts[1][2]).toLowerCase()];
     if(inMonth&&outMonth){
       let inYear=Number(dateParts[0][3]||receivedYear);
       let outYear=Number(dateParts[1][3]||inYear);
-      const received=new Date(message.receivedDateTime||Date.now());
       if(!dateParts[0][3] && (inMonth<received.getUTCMonth()+1 || (inMonth===received.getUTCMonth()+1 && Number(dateParts[0][1])<received.getUTCDate()))) inYear++;
       if(!dateParts[1][3] && (outMonth<inMonth || (outMonth===inMonth && Number(dateParts[1][1])<Number(dateParts[0][1])))) outYear++;
       checkIn=inYear+"-"+String(inMonth).padStart(2,"0")+"-"+String(Number(dateParts[0][1])).padStart(2,"0");
       checkOut=outYear+"-"+String(outMonth).padStart(2,"0")+"-"+String(Number(dateParts[1][1])).padStart(2,"0");
     }
   }
-  const guests=body.match(/(?:Guests|Guest count|Number of guests)\s*[:：]?\s*(\d{1,2})\s*(?:adults?)?/i);
+  if(platform==="vrbo"){
+    const range=body.match(/(?:Fechas\s*\|?\s*)?(\d{1,2})\s+(ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sep|septiembre|oct|octubre|nov|noviembre|dic|diciembre)\s*[-–]\s*(\d{1,2})\s+(ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sep|septiembre|oct|octubre|nov|noviembre|dic|diciembre)\s+(20\d{2})/i);
+    if(range){
+      const year=Number(range[5]),m1=monthMap[range[2].toLowerCase()],m2=monthMap[range[4].toLowerCase()];
+      if(m1&&m2){checkIn=year+"-"+String(m1).padStart(2,"0")+"-"+String(Number(range[1])).padStart(2,"0");checkOut=year+"-"+String(m2).padStart(2,"0")+"-"+String(Number(range[3])).padStart(2,"0");}
+    }
+  }
+  if(platform==="booking" && !checkIn){
+    const subjectDate=subject.match(/(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)?(?:day)?[,]?\s*(\d{1,2})\s+([A-Za-z]+)\s+(20\d{2})/i);
+    if(subjectDate){const m=monthMap[subjectDate[2].toLowerCase()];if(m)checkIn=subjectDate[3]+"-"+String(m).padStart(2,"0")+"-"+String(Number(subjectDate[1])).padStart(2,"0");}
+  }
+
+  let guestsCount:number|null=null,childrenCount:number|null=null,babiesCount:number|null=null;
+  const vrboGuests=body.match(/(\d+)\s+adultos?\s*,\s*(\d+)\s+(?:menores?|niños?)/i);
+  const bookingGuests=body.match(/(?:from\s*\()?\s*(\d+)\s+adults?\s*,?\s*(\d+)\s+children?/i);
+  const guestMatch=vrboGuests||bookingGuests;
+  if(guestMatch){guestsCount=Number(guestMatch[1])+Number(guestMatch[2]);childrenCount=Number(guestMatch[2]);}
+  else {const simpleGuests=body.match(/(?:Guests|Guest count|Number of guests)\s*[:：]?\s*(\d{1,2})\s*(?:adults?)?/i);if(simpleGuests)guestsCount=Number(simpleGuests[1]);}
+
   let guestPaidAmount:number|null=null;
   if(platform==="airbnb"){
     const guestPaidSection=body.match(/Guest paid([\s\S]*?)(?:Host payout|You earn|$)/i)?.[1]||"";
     const total=guestPaidSection.match(/Total\s*\(\s*EUR\s*\)\s*€?\s*([0-9][0-9.,]*)/i);
-    if(total) guestPaidAmount=Number(total[1].replace(/\.(?=\d{3}(?:\D|$))/g,"").replace(",","."));
-  } else {
+    if(total) guestPaidAmount=parseMoney(total[1]);
+  }else if(platform==="vrbo"){
+    const travellerTotal=body.match(/Total del pago del viajero[\s\S]{0,140}?([0-9][0-9.,]*)\s*€/i)
+      || body.match(/Total del pago del viajero[\s\S]{0,140}?€\s*([0-9][0-9.,]*)/i);
+    if(travellerTotal)guestPaidAmount=parseMoney(travellerTotal[1]);
+  }else{
     const explicit=body.match(/(?:total amount paid by guest|total price paid by guest|guest paid total)\s*[:：]?\s*(?:EUR\s*)?€?\s*([0-9][0-9.,]*)/i);
-    if(explicit) guestPaidAmount=Number(explicit[1].replace(/\.(?=\d{3}(?:\D|$))/g,"").replace(",","."));
+    if(explicit) guestPaidAmount=parseMoney(explicit[1]);
   }
-  const payload={platform,externalReservationId:code,eventType,guestName,checkIn,checkOut,guestsCount:guests?Number(guests[1]):null,guestPaidAmount,subject};
+
+  const payload={platform,externalReservationId:code,eventType,guestName,checkIn,checkOut,guestsCount,childrenCount,babiesCount,guestPaidAmount,bookingRequest,subject};
+  if(bookingRequest) return {status:"review",reason:"Solicitud de Booking.com pendiente de aceptación; no se importa como reserva.",payload};
   const complete=Boolean(code) && (cancelled || (Boolean(guestName&&checkIn&&checkOut&&guestPaidAmount!==null&&Number.isFinite(guestPaidAmount)&&guestPaidAmount>=0)));
-  return {status:complete?"ready":"review",reason:complete?null:"Faltan datos verificables de la reserva; requiere revisión",payload};
+  const reason=complete?null:platform==="booking"&&confirmed
+    ?"Confirmación de Booking.com detectada, pero el correo no incluye huésped, salida ni total pagado. Completa esos datos antes de importar."
+    :"Faltan datos verificables de la reserva; requiere revisión";
+  return {status:complete?"ready":"review",reason,payload};
 }
 async function listMessages(from: string, to: string, platform?: string) {
   const start = new Date(`${from}T00:00:00.000Z`);
