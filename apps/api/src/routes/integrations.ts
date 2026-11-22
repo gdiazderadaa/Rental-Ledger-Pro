@@ -97,7 +97,7 @@ function parseMessage(message: any) {
   let guestName: string | null = null;
   const airbnbName = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i);
-  const bookingName = body.match(/reservation\s+\d{8,12}\s+for\s+(.+?)\s+has been (?:successfully )?cancelled/i);
+  const bookingName = body.match(/reservation(?:\s+number)?\s+\d{8,12}\s+for\s+(.+?)\s+has been (?:successfully )?cancelled/i);
   if (platform==="airbnb" && airbnbName) guestName=airbnbName[1].trim();
   if (platform==="booking" && bookingName) guestName=bookingName[1].trim();
 
