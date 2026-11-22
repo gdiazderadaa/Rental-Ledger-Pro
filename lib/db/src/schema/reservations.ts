@@ -26,7 +26,7 @@ export const reservationsTable = pgTable("reservations", {
   notes: text("notes"),
   year: integer("year").notNull(),
   month: integer("month").notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
+  externalReservationId: text("external_reservation_id"),\n  externalConfirmationCode: text("external_confirmation_code"),\n  syncSource: text("sync_source"),\n  lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),\n  createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const insertReservationSchema = z.object({
