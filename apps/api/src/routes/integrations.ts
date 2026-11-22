@@ -368,6 +368,8 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
   try {
     const {phoneNumber}=req.body||{};
     if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
+    const recipient=await pool.query("SELECT id FROM whatsapp_notification_recipients WHERE phone_number=$1 AND enabled=true AND consent_confirmed=true",[phoneNumber]);
+    if(!recipient.rows[0]) return res.status(403).json({error:"El destinatario debe estar registrado y haber confirmado el consentimiento."});
     const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
     if(!token||!phoneId||!version) return res.status(503).json({error:"Falta configurar Meta WhatsApp Cloud API."});
     const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phoneNumber,type:"template",template:{name:process.env.META_WHATSAPP_TEST_TEMPLATE || "hello_world",language:{code:"en_US"}}})});
