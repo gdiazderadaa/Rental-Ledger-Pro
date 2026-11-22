@@ -157,6 +157,8 @@ integrationsPublicRouter.get("/integrations/outlook/webhook", (req,res) => {
   res.type("text/plain").status(200).send(token);
 });
 integrationsPublicRouter.post("/integrations/outlook/webhook", async (req,res) => {
+  const validationToken=String(req.query.validationToken||"");
+  if(validationToken) return res.status(200).type("text/plain").send(validationToken);
   try {
     const notifications=Array.isArray(req.body?.value)?req.body.value:[];
     for(const item of notifications){
