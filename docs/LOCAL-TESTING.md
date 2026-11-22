@@ -79,4 +79,4 @@ Vercel Cron does not run on a local process. Trigger the worker manually:
 curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/integrations/cron
 ```
 
-Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false while validating historical import. Live notifications require explicit consent and approved Meta templates.
+Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` while validating historical import. Live notifications require explicit consent and approved Meta templates.
