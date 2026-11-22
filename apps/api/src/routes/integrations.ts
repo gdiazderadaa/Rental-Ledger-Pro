@@ -365,6 +365,26 @@ async function runWhatsAppOutbox() {
   return {processed:results.length,results};
 }
 
+async function renewOutlookSubscriptions() {
+  const expiring=await pool.query("SELECT * FROM reservation_email_subscriptions WHERE status='active' AND expires_at<now()+interval '24 hours'");
+  const token=expiring.rows.length?await graphToken():null;
+  const results=[];
+  for(const subscription of expiring.rows){
+    try{
+      const expiresAt=new Date(Date.now()+48*60*60*1000).toISOString();
+      const response=await fetch(GRAPH+"/subscriptions/"+encodeURIComponent(subscription.subscription_id),{method:"PATCH",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({expirationDateTime:expiresAt})});
+      const data=await response.json() as any;
+      if(!response.ok)throw new Error(data.error?.message||"Graph subscription renewal failed");
+      await pool.query("UPDATE reservation_email_subscriptions SET expires_at=$1,updated_at=now() WHERE subscription_id=$2",[data.expirationDateTime,subscription.subscription_id]);
+      results.push({id:subscription.subscription_id,status:"renewed"});
+    }catch(error){
+      await pool.query("UPDATE reservation_email_subscriptions SET status='reauthorization_required',updated_at=now() WHERE subscription_id=$1",[subscription.subscription_id]);
+      results.push({id:subscription.subscription_id,status:"failed",error:(error as Error).message});
+    }
+  }
+  return results;
+}
+
 async function processOutlookJobs() {
   const claimed=await pool.query("WITH picked AS (SELECT id FROM reservation_email_jobs WHERE status='pending' ORDER BY received_at LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE reservation_email_jobs j SET status='processing',attempts=j.attempts+1 FROM picked WHERE j.id=picked.id RETURNING j.*");
   const results=[];
