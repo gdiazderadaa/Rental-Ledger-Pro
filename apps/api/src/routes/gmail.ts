@@ -234,7 +234,8 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     res.json({ok:true,status:existing.rows[0]?"updated":"imported",reservationId});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
-\nrouter.post("/integrations/gmail/manual/preview", async (req,res) => {
+
+router.post("/integrations/gmail/manual/preview", async (req,res) => {
   try {
     const {from,to,platform} = req.body || {};
     const items = await listGmailMessages(String(from),String(to),platform);
