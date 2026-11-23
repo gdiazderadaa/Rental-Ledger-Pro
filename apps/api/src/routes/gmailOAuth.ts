@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { randomBytes, createCipheriv } from "node:crypto";
 import { pool } from "@workspace/db";
 import { basicAuth } from "../middlewares/auth";
@@ -15,7 +15,7 @@ function getRedirectUri(): string {
     || "https://rental-admin-api.vercel.app/api/gmail/oauth/callback";
 }
 
-function getCookie(req: Parameters<IRouter["get"]>[1] extends never ? never : any, name: string): string | undefined {
+function getCookie(req: Request, name: string): string | undefined {
   const header = req.headers.cookie;
   if (!header) return undefined;
   const prefix = `${name}=`;
