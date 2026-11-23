@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createHash, randomBytes } from "node:crypto";
 import { createDecipheriv } from "node:crypto";
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
@@ -166,9 +167,17 @@ async function listGmailMessages(from: string, to: string, platform?: string) {
 router.get("/integrations/gmail/connect", async (_req,res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) return res.status(503).json({error:"Falta GOOGLE_CLIENT_ID en el entorno Preview."});
-  const state = (await import("node:crypto")).randomBytes(32).toString("hex");
-  const cookieName = "rental_ledger_gmail_oauth_state";
-  res.setHeader("Set-Cookie", `${cookieName}=${encodeURIComponent(state)}; HttpOnly; SameSite=Lax; Path=/api/gmail/oauth; Max-Age=600; Secure`);
+  const state = randomBytes(32).toString("hex");
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  await pool.query(`CREATE TABLE IF NOT EXISTS gmail_oauth_states (
+    state_hash text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+  )`);
+  await pool.query("DELETE FROM gmail_oauth_states WHERE expires_at <= now()");
+  await pool.query(
+    "INSERT INTO gmail_oauth_states (state_hash, expires_at) VALUES ($1, now() + interval '10 minutes')",
+    [stateHash]
+  );
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || "https://rental-admin-api.vercel.app/api/gmail/oauth/callback";
   const params = new URLSearchParams({
     client_id: clientId, redirect_uri: redirectUri, response_type: "code",

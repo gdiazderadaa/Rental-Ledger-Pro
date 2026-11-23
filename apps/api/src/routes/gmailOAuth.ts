@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request } from "express";
-import { randomBytes, createCipheriv } from "node:crypto";
+import { randomBytes, createCipheriv, createHash } from "node:crypto";
 import { pool } from "@workspace/db";
 import { basicAuth } from "../middlewares/auth";
 
@@ -8,19 +8,10 @@ const router: IRouter = Router();
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
-const STATE_COOKIE = "rental_ledger_gmail_oauth_state";
 
 function getRedirectUri(): string {
   return process.env.GOOGLE_REDIRECT_URI
     || "https://rental-admin-api.vercel.app/api/gmail/oauth/callback";
-}
-
-function getCookie(req: Request, name: string): string | undefined {
-  const header = req.headers.cookie;
-  if (!header) return undefined;
-  const prefix = `${name}=`;
-  const item = header.split(";").map((part: string) => part.trim()).find((part: string) => part.startsWith(prefix));
-  return item ? decodeURIComponent(item.slice(prefix.length)) : undefined;
 }
 
 function encryptRefreshToken(refreshToken: string) {
@@ -49,10 +40,15 @@ router.get("/start", basicAuth, (_req, res) => {
   }
 
   const state = randomBytes(32).toString("hex");
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  res.setHeader(
-    "Set-Cookie",
-    `${STATE_COOKIE}=${encodeURIComponent(state)}; HttpOnly; SameSite=Lax; Path=/api/gmail/oauth; Max-Age=600${secure}`,
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  await pool.query(`CREATE TABLE IF NOT EXISTS gmail_oauth_states (
+    state_hash text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+  )`);
+  await pool.query("DELETE FROM gmail_oauth_states WHERE expires_at <= now()");
+  await pool.query(
+    "INSERT INTO gmail_oauth_states (state_hash, expires_at) VALUES ($1, now() + interval '10 minutes')",
+    [stateHash]
   );
 
   const params = new URLSearchParams({
@@ -76,12 +72,20 @@ router.get("/callback", async (req, res) => {
     return;
   }
 
-  const expectedState = getCookie(req, STATE_COOKIE);
-  res.setHeader(
-    "Set-Cookie",
-    `${STATE_COOKIE}=; HttpOnly; SameSite=Lax; Path=/api/gmail/oauth; Max-Age=0; Secure`,
+  if (typeof state !== "string") {
+    res.status(400).send("Invalid or expired OAuth state. Start the Gmail connection again.");
+    return;
+  }
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  await pool.query(`CREATE TABLE IF NOT EXISTS gmail_oauth_states (
+    state_hash text PRIMARY KEY,
+    expires_at timestamptz NOT NULL
+  )`);
+  const consumedState = await pool.query(
+    "DELETE FROM gmail_oauth_states WHERE state_hash = $1 AND expires_at > now() RETURNING state_hash",
+    [stateHash]
   );
-  if (!expectedState || typeof state !== "string" || state !== expectedState) {
+  if (consumedState.rowCount !== 1) {
     res.status(400).send("Invalid or expired OAuth state. Start the Gmail connection again.");
     return;
   }
