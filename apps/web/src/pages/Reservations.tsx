@@ -19,6 +19,22 @@ const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL 
 const CLEANING_COST_SHORT = 55;
 const CLEANING_COST_LONG = 75;
 
+interface PricingConfig {
+  effectiveFrom: string;
+  shortStayCost: number;
+  longStayCost: number;
+  nightsThreshold: number;
+}
+
+function getConfiguredCleaningCost(nights: number, checkoutDate: string, configs: PricingConfig[]) {
+  const config = configs
+    .filter((item) => item.effectiveFrom <= checkoutDate)
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+
+  if (!config) return nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+  return nights < config.nightsThreshold ? config.shortStayCost : config.longStayCost;
+}
+
 const formSchema = z.object({
   platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
   status: z.enum(["active", "cancelled"]),
@@ -940,6 +956,8 @@ export default function Reservations() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [formPlatform, setFormPlatform] = useState<Reservation["platform"]>("booking");
+  const [pricingConfigs, setPricingConfigs] = useState<PricingConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [confirmingImport, setConfirmingImport] = useState(false);
@@ -991,6 +1009,19 @@ export default function Reservations() {
         const taxes: unknown = await res.json();
         if (!Array.isArray(taxes)) throw new Error("La respuesta de impuestos no es válida");
         if (active) setTaxConfigs(taxes as ReservationTaxConfig[]);
+      })
+      .catch((err) => console.error(err));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    authFetch(`${API_BASE}/api/settings/pricing`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`No se pudo cargar la configuración de limpieza (${res.status})`);
+        const configs: unknown = await res.json();
+        if (!Array.isArray(configs)) throw new Error("La respuesta de tarifas no es válida");
+        if (active) setPricingConfigs(configs as PricingConfig[]);
       })
       .catch((err) => console.error(err));
     return () => { active = false; };
@@ -1056,14 +1087,14 @@ export default function Reservations() {
       if (checkOutDate > today) {
         const checkInDate = new Date(`${watchedCheckIn}T00:00:00Z`);
         const nights = Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)));
-        const defaultCost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+        const defaultCost = getConfiguredCleaningCost(nights, watchedCheckOut, pricingConfigs);
         // Only update if it's a new reservation or the cost looks like a default value
         if (!editingId) {
           setValue("cleaningCost", defaultCost);
         }
       }
     }
-  }, [watchedCheckIn, watchedCheckOut, editingId, setValue]);
+  }, [watchedCheckIn, watchedCheckOut, editingId, pricingConfigs, setValue]);
 
   useEffect(() => {
     if (watchedPlatform === "own") {
@@ -1074,6 +1105,7 @@ export default function Reservations() {
 
   const openCreate = () => {
     setEditingId(null);
+    setFormPlatform("booking");
     setSaveError(null);
     reset({
       platform: "booking",
@@ -1100,6 +1132,7 @@ export default function Reservations() {
 
   const openEdit = (res: Reservation) => {
     setEditingId(res.id);
+    setFormPlatform(res.platform);
     setSaveError(null);
     reset({
       platform: res.platform,
@@ -1505,7 +1538,11 @@ export default function Reservations() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2 col-span-2 sm:col-span-1">
               <Label>Plataforma</Label>
-              <Select {...register("platform")}>
+              <Select
+                {...register("platform", {
+                  onChange: (event) => setFormPlatform(event.target.value as Reservation["platform"]),
+                })}
+              >
                 <option value="booking">Booking</option>
                 <option value="airbnb">Airbnb</option>
                 <option value="vrbo">Vrbo</option>
@@ -1591,7 +1628,7 @@ export default function Reservations() {
                 </div>
               </div>
             )}
-            {watchedPlatform === "vrbo" && (
+            {formPlatform === "vrbo" && (
               <div className="space-y-2 border-t border-border/40 pt-3">
                 <Label>Guest service fee (€)</Label>
                 <Input type="text" inputMode="decimal" {...register("guestServiceFee", { setValueAs: (value) => value === "" ? undefined : parseLocalizedNumber(value) })} placeholder="Importe indicado por Vrbo" />
