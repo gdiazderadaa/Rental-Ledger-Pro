@@ -162,7 +162,22 @@ async function listGmailMessages(from: string, to: string, platform?: string) {
   return messages;
 }
 
-router.get("/integrations/gmail/status", async (_req,res) => {
+
+router.get("/integrations/gmail/connect", async (_req,res) => {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) return res.status(503).json({error:"Falta GOOGLE_CLIENT_ID en el entorno Preview."});
+  const state = (await import("node:crypto")).randomBytes(32).toString("hex");
+  const cookieName = "rental_ledger_gmail_oauth_state";
+  res.setHeader("Set-Cookie", `${cookieName}=${encodeURIComponent(state)}; HttpOnly; SameSite=Lax; Path=/api/gmail/oauth; Max-Age=600; Secure`);
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI || "https://rental-admin-api.vercel.app/api/gmail/oauth/callback";
+  const params = new URLSearchParams({
+    client_id: clientId, redirect_uri: redirectUri, response_type: "code",
+    scope: "https://www.googleapis.com/auth/gmail.readonly", access_type: "offline",
+    prompt: "consent", include_granted_scopes: "true", state,
+  });
+  res.json({url:"https://accounts.google.com/o/oauth2/v2/auth?"+params.toString()});
+});
+\nrouter.get("/integrations/gmail/status", async (_req,res) => {
   try {
     const token = await gmailAccessToken();
     const profile = await gmailFetch("/profile", token);
@@ -183,7 +198,42 @@ router.post("/integrations/gmail/review/:id/ignore", async (req,res) => {
   res.json({ok:true});
 });
 
-router.post("/integrations/gmail/manual/preview", async (req,res) => {
+
+router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
+  try {
+    const result = await pool.query("SELECT * FROM reservation_email_messages WHERE id=$1 AND provider_message_id LIKE 'gmail:%' AND status='review'",[Number(req.params.id)]);
+    const item = result.rows[0];
+    if (!item) return res.status(404).json({error:"Correo pendiente no encontrado"});
+    const p = {...(item.parsed_payload || {}), ...req.body};
+    const guestName = String(p.guestName || "").trim();
+    const checkIn = String(p.checkIn || ""), checkOut = String(p.checkOut || "");
+    const paid = Number(p.guestPaidAmount), guests = Number(p.guestsCount || 1);
+    if (!p.externalReservationId || !guestName || !/^20\\d{2}-\\d{2}-\\d{2}$/.test(checkIn) ||
+        !/^20\\d{2}-\\d{2}-\\d{2}$/.test(checkOut) || !Number.isFinite(paid) || paid < 0 ||
+        !Number.isInteger(guests) || guests < 1) return res.status(400).json({error:"Completa huésped, fechas, total pagado e identificador de reserva."});
+    const nights = Math.round((Date.parse(checkOut+"T00:00:00Z")-Date.parse(checkIn+"T00:00:00Z"))/86400000);
+    if (nights < 1) return res.status(400).json({error:"Las fechas de estancia no son válidas."});
+    const existing = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[item.platform,p.externalReservationId]);
+    const gross = await calculateReceivedAmount(item.platform,paid);
+    const cleaning = await getCleaningCostFromDB(nights,checkOut);
+    const accounting = accountingDateForReservation(item.platform,checkIn,checkOut);
+    const receivedAt = new Date(item.received_at).toISOString();
+    let reservationId:number;
+    if (existing.rows[0]) {
+      reservationId = Number(existing.rows[0].id);
+      await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,cleaning_cost=$9,year=$10,month=$11,last_synced_at=$12,sync_source='gmail' WHERE id=$13",
+        [guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,guests,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
+    } else {
+      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,0,0,false,false,false,$11,$12,$13,$13,'gmail',$14) RETURNING id",
+        [item.platform,guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,cleaning,guests,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,p.externalReservationId,receivedAt]);
+      reservationId=Number(inserted.rows[0].id);
+    }
+    await autoCreateCleaning(reservationId,checkOut,nights);
+    await pool.query("UPDATE reservation_email_messages SET status='processed',parsed_payload=$1::jsonb,error=NULL,processed_at=now() WHERE id=$2",[JSON.stringify({...p,guestName,checkIn,checkOut,guestPaidAmount:paid,guestsCount:guests}),item.id]);
+    res.json({ok:true,status:existing.rows[0]?"updated":"imported",reservationId});
+  } catch(error) { res.status(400).json({error:(error as Error).message}); }
+});
+\nrouter.post("/integrations/gmail/manual/preview", async (req,res) => {
   try {
     const {from,to,platform} = req.body || {};
     const items = await listGmailMessages(String(from),String(to),platform);
