@@ -5,6 +5,7 @@ import pinoHttp from "pino-http";
 // @ts-ignore
 const pinoHttpHandler = typeof pinoHttp === "function" ? pinoHttp : pinoHttp.default;
 import router from "./routes/index";
+import gmailOAuthRouter from "./routes/gmailOAuth";
 import { logger } from "./lib/logger";
 import { integrationsPublicRouter } from "./routes/integrations";
 
@@ -35,6 +36,7 @@ app.use(express.json({ verify: (req, _res, buffer) => { (req as Request & { rawB
 app.use(express.urlencoded({ extended: true }));
 
 // OAuth callback is public; all management routes remain behind basicAuth.
+app.use("/api/gmail/oauth", gmailOAuthRouter);
 app.use("/api", integrationsPublicRouter);
 app.use("/api", router);
 
