@@ -465,20 +465,76 @@ router.put("/integrations/whatsapp/recipients/:id",async (req,res)=>{
 router.delete("/integrations/whatsapp/recipients/:id",async (req,res)=>{
   await pool.query("DELETE FROM whatsapp_notification_recipients WHERE id=$1",[Number(req.params.id)]); res.status(204).end();
 });
+router.get("/integrations/whatsapp/status", async (_req,res) => {
+  const mode = process.env.META_WHATSAPP_MODE === "test" ? "test" : "business";
+  const templateName = (process.env.META_WHATSAPP_TEST_TEMPLATE || (mode === "test" ? "hello_world" : "")).trim();
+  const languageCode = process.env.META_WHATSAPP_TEST_TEMPLATE_LANGUAGE
+    || (mode === "test" ? "en_US" : process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB");
+  const credentialsConfigured = Boolean(process.env.META_WHATSAPP_ACCESS_TOKEN && process.env.META_WHATSAPP_PHONE_NUMBER_ID && process.env.META_GRAPH_API_VERSION);
+  const templateConfigured = Boolean(templateName) && (mode === "test" || templateName.toLowerCase() !== "hello_world");
+  res.json({
+    configured: credentialsConfigured,
+    mode,
+    phoneNumberIdConfigured: Boolean(process.env.META_WHATSAPP_PHONE_NUMBER_ID),
+    templateName: templateName || null,
+    languageCode,
+    ready: credentialsConfigured && templateConfigured,
+  });
+});
+
 router.post("/integrations/whatsapp/test",async (req,res)=>{
   try {
     const {phoneNumber}=req.body||{};
     if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
     const recipient=await pool.query("SELECT id FROM whatsapp_notification_recipients WHERE phone_number=$1 AND enabled=true AND consent_confirmed=true",[phoneNumber]);
     if(!recipient.rows[0]) return res.status(403).json({error:"El destinatario debe estar registrado y haber confirmado el consentimiento."});
-    const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
-    if(!token||!phoneId||!version) return res.status(503).json({error:"Falta configurar Meta WhatsApp Cloud API."});
-    const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{method:"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:phoneNumber,type:"template",template:{name:process.env.META_WHATSAPP_TEST_TEMPLATE || "hello_world",language:{code:"en_US"}}})});
+
+    const token=process.env.META_WHATSAPP_ACCESS_TOKEN;
+    const phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID;
+    const version=process.env.META_GRAPH_API_VERSION;
+    const mode=process.env.META_WHATSAPP_MODE === "test" ? "test" : "business";
+    const templateName=(process.env.META_WHATSAPP_TEST_TEMPLATE || (mode === "test" ? "hello_world" : "")).trim();
+    const languageCode=process.env.META_WHATSAPP_TEST_TEMPLATE_LANGUAGE
+      || (mode === "test" ? "en_US" : process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB");
+
+    if(!token||!phoneId||!version) return res.status(503).json({error:"Falta configurar META_WHATSAPP_ACCESS_TOKEN, META_WHATSAPP_PHONE_NUMBER_ID o META_GRAPH_API_VERSION."});
+    if(mode === "business" && (!templateName || templateName.toLowerCase() === "hello_world")) {
+      return res.status(503).json({error:"Configura META_WHATSAPP_TEST_TEMPLATE con el nombre de una plantilla aprobada para tu número de WhatsApp Business. hello_world solo se permite en modo test con el número público de pruebas de Meta."});
+    }
+    if(mode === "test" && templateName.toLowerCase() !== "hello_world") {
+      return res.status(503).json({error:"En modo test de Meta utiliza la plantilla hello_world. Para tu número Business, cambia META_WHATSAPP_MODE a business y configura una plantilla aprobada."});
+    }
+
+    let parameters:string[]=[];
+    const rawParameters=process.env.META_WHATSAPP_TEST_TEMPLATE_PARAMETERS;
+    if(rawParameters) {
+      let parsed:any;
+      try { parsed=JSON.parse(rawParameters); }
+      catch { return res.status(503).json({error:"META_WHATSAPP_TEST_TEMPLATE_PARAMETERS debe ser un array JSON de textos."}); }
+      if(!Array.isArray(parsed) || parsed.some((value:any)=>typeof value!=="string") || parsed.length>10) {
+        return res.status(503).json({error:"META_WHATSAPP_TEST_TEMPLATE_PARAMETERS debe ser un array JSON de hasta 10 textos."});
+      }
+      parameters=parsed;
+    }
+
+    const template:any={name:templateName,language:{code:languageCode}};
+    if(parameters.length) template.components=[{type:"body",parameters:parameters.map((value)=>({type:"text",text:value}))}];
+    const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{
+      method:"POST",
+      headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},
+      body:JSON.stringify({messaging_product:"whatsapp",to:phoneNumber,type:"template",template}),
+    });
     const data=await response.json() as any;
-    if(!response.ok) return res.status(502).json({error:data.error?.message || "WhatsApp send failed"});
-    return res.json({ok:true,messageId:data.messages?.[0]?.id});
+    if(!response.ok) {
+      const metaError=data.error||{};
+      const detail=metaError.message||"WhatsApp send failed";
+      const code=metaError.code ? ` (Meta ${metaError.code}${metaError.error_subcode ? `/${metaError.error_subcode}` : ""})` : "";
+      return res.status(502).json({error:detail+code,metaError:{type:metaError.type||null,code:metaError.code||null,errorSubcode:metaError.error_subcode||null,fbtraceId:metaError.fbtrace_id||null}});
+    }
+    return res.json({ok:true,messageId:data.messages?.[0]?.id,templateName,languageCode});
   } catch(error) {return res.status(500).json({error:(error as Error).message});}
 });
+
 async function runWhatsAppOutbox() {
   const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
   if(!token||!phoneId||!version) throw new Error("Meta WhatsApp Cloud API no está configurada.");

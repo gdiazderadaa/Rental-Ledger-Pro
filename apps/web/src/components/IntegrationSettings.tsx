@@ -22,14 +22,17 @@ export function IntegrationSettings() {
   const [name,setName]=useState("");
   const [phone,setPhone]=useState("");
   const [consent,setConsent]=useState(false);
+  const [whatsappConfig,setWhatsappConfig]=useState<any>(null);
 
   const load=async()=>{
-    const [status,people]=await Promise.all([
+    const [status,people,whatsapp]=await Promise.all([
       authFetch(`${API}/api/integrations/gmail/status`),
-      authFetch(`${API}/api/integrations/whatsapp/recipients`)
+      authFetch(`${API}/api/integrations/whatsapp/recipients`),
+      authFetch(`${API}/api/integrations/whatsapp/status`)
     ]);
     if(status.ok)setConnected((await status.json()).connected);
     if(people.ok)setRecipients(await people.json());
+    if(whatsapp.ok)setWhatsappConfig(await whatsapp.json());
     const review=await authFetch(`${API}/api/integrations/gmail/review`);
     if(review.ok)setReviewItems(await review.json());
   };
@@ -89,8 +92,13 @@ export function IntegrationSettings() {
     const d=await r.json();if(!r.ok){setMessage(d.error||"No se pudo actualizar el destinatario");return;}await load();
   };
   const test=async(phoneNumber:string)=>{
+    if(!whatsappConfig?.ready) {
+      setMessage("La configuración de WhatsApp no está lista. Revisa el modo y la plantilla de prueba en las variables de entorno de la API.");
+      return;
+    }
     const r=await authFetch(`${API}/api/integrations/whatsapp/test`,{method:"POST",body:JSON.stringify({phoneNumber})});
-    const d=await r.json();setMessage(r.ok?`Prueba enviada: ${d.messageId || "OK"}`:(d.error || "Error WhatsApp"));
+    const d=await r.json();
+    setMessage(r.ok?`Prueba enviada con ${d.templateName} (${d.languageCode}): ${d.messageId || "OK"}`:(d.error || "Error WhatsApp"));
   };
   return <Card className="shadow-sm">
     <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de Gmail y WhatsApp</CardTitle></CardHeader>
@@ -137,7 +145,14 @@ export function IntegrationSettings() {
         <h3 className="font-semibold">Destinatarios de WhatsApp</h3>
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2"><Input placeholder="Nombre" value={name} onChange={e=>setName(e.target.value)}/><Input placeholder="+447..." value={phone} onChange={e=>setPhone(e.target.value)}/><Button onClick={add} disabled={!name.trim()||!phone.trim()||!consent}>Añadir</Button></div><label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Confirmo que este destinatario ha aceptado recibir notificaciones por WhatsApp.</label>
         {recipients.map(person=><div key={person.id} className="space-y-3 border rounded-md p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><span><strong>{person.display_name}</strong><br/>{person.phone_number}</span><div className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>test(person.phone_number)}>Enviar prueba</Button><Button size="sm" variant="ghost" onClick={async()=>{await authFetch(`${API}/api/integrations/whatsapp/recipients/${person.id}`,{method:"DELETE"});await load();}}>Eliminar</Button></div></div><div className="flex flex-wrap gap-4 text-xs"><label className="flex gap-1 items-center"><input type="checkbox" checked={person.enabled} onChange={e=>updateRecipient(person,"enabled",e.target.checked)}/>Activo</label><label className="flex gap-1 items-center"><input type="checkbox" checked={person.notify_new} onChange={e=>updateRecipient(person,"notifyNew",e.target.checked)}/>Nuevas</label><label className="flex gap-1 items-center"><input type="checkbox" checked={person.notify_modified} onChange={e=>updateRecipient(person,"notifyModified",e.target.checked)}/>Modificaciones</label><label className="flex gap-1 items-center"><input type="checkbox" checked={person.notify_cancelled} onChange={e=>updateRecipient(person,"notifyCancelled",e.target.checked)}/>Cancelaciones</label></div></div>)}
-        <p className="text-xs text-muted-foreground">Las pruebas usan hello_world. Para avisos de reservas necesitas plantillas aprobadas en Meta.</p>
+        <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
+          {whatsappConfig?.ready ? (
+            <p>Configuración lista · modo {whatsappConfig.mode === "test" ? "prueba Meta" : "WhatsApp Business"} · plantilla <strong>{whatsappConfig.templateName}</strong> · idioma {whatsappConfig.languageCode}.</p>
+          ) : (
+            <p>Falta configurar la plantilla de prueba en las variables de entorno de la API. Para un número Business, define META_WHATSAPP_MODE=business, META_WHATSAPP_TEST_TEMPLATE con una plantilla aprobada y META_WHATSAPP_TEST_TEMPLATE_LANGUAGE con su idioma. hello_world solo se admite en modo test con el número público de Meta.</p>
+          )}
+          <p>Las notificaciones automáticas usan sus propias plantillas aprobadas y no dependen de esta plantilla de prueba.</p>
+        </div>
       </section>
     </CardContent>
   </Card>;

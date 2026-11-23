@@ -32,10 +32,13 @@ The Entra app needs delegated Microsoft Graph permission `Mail.Read` and `offlin
 - `META_WHATSAPP_ACCESS_TOKEN`: access token with WhatsApp messaging permissions.
 - `META_WHATSAPP_PHONE_NUMBER_ID`: phone number ID, not the visible phone number.
 - `META_GRAPH_API_VERSION`: supported Graph API version, e.g. the current version shown by Meta.
-- `META_WHATSAPP_TEST_TEMPLATE=hello_world` for the default test template, if available to the test recipient.
-- `META_WHATSAPP_TEMPLATE_LANGUAGE=en_GB` or the exact language code used by the approved templates.
+- `META_WHATSAPP_MODE=business` by default. Set to `test` only when using Meta's public test phone number.
+- `META_WHATSAPP_TEST_TEMPLATE`: required in business mode; set it to a template approved for the configured Business phone number. The API deliberately refuses to default to `hello_world` in business mode.
+- `META_WHATSAPP_TEST_TEMPLATE_LANGUAGE=en_GB` or the exact language code approved for that test template.
+- `META_WHATSAPP_TEST_TEMPLATE_PARAMETERS=[]`: optional JSON array of text values matching the test template's body placeholders, in order.
+- `META_WHATSAPP_TEMPLATE_LANGUAGE=en_GB`: language used by reservation-notification templates.
 
-The integration expects approved templates named `reservation_new`, `reservation_modified`, and `reservation_cancelled`, each with five body placeholders in this order: guest name, check-in, check-out, guest-paid total, external booking reference. Adjust template names/language or code together if you choose different names.
+The integration expects approved notification templates named `reservation_new`, `reservation_modified`, and `reservation_cancelled`, each with five body placeholders in this order: guest name, check-in, check-out, guest-paid total, external booking reference. The manual **Enviar prueba** action uses the separate `META_WHATSAPP_TEST_TEMPLATE` and optional `META_WHATSAPP_TEST_TEMPLATE_PARAMETERS`; it never silently falls back to `hello_world` for a Business number. Set mode to `test` only with Meta's public test phone number.
 
 ## Frontend environment
 
