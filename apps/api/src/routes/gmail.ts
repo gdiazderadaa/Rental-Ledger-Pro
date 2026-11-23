@@ -177,7 +177,8 @@ router.get("/integrations/gmail/connect", async (_req,res) => {
   });
   res.json({url:"https://accounts.google.com/o/oauth2/v2/auth?"+params.toString()});
 });
-\nrouter.get("/integrations/gmail/status", async (_req,res) => {
+
+router.get("/integrations/gmail/status", async (_req,res) => {
   try {
     const token = await gmailAccessToken();
     const profile = await gmailFetch("/profile", token);
