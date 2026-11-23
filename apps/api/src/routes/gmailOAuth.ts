@@ -32,7 +32,7 @@ function encryptRefreshToken(refreshToken: string) {
 
 // Start is protected by the app's existing Basic Auth. Google redirects to the
 // callback below, which is intentionally public so Google's server can reach it.
-router.get("/start", basicAuth, (_req, res) => {
+router.get("/start", basicAuth, async (_req, res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) {
     res.status(503).send("Gmail OAuth is not configured: GOOGLE_CLIENT_ID is missing.");
