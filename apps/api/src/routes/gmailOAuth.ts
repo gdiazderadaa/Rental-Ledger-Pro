@@ -153,7 +153,12 @@ router.get("/callback", async (req, res) => {
       [encrypted.ciphertext, encrypted.iv, encrypted.authTag, tokenData.scope ?? GMAIL_SCOPE],
     );
 
-    const frontend = process.env.GOOGLE_FRONTEND_URL;\n    if (frontend) { res.redirect(302, frontend.replace(/\\/$/, "") + "/settings?gmail=connected"); return; }\n    res.status(200).send("Gmail has been connected to Rental Ledger. You can close this window.");
+    const frontend = process.env.GOOGLE_FRONTEND_URL;
+    if (frontend) {
+      res.redirect(302, frontend.replace(/\/$/, "") + "/settings?gmail=connected");
+      return;
+    }
+    res.status(200).send("Gmail has been connected to Rental Ledger. You can close this window.");
   } catch (err) {
     console.error("Gmail OAuth callback failed:", err instanceof Error ? err.message : "Unknown error");
     res.status(500).send("Could not complete Gmail connection. Check the API logs and try again.");
