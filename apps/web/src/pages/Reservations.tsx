@@ -84,12 +84,15 @@ function calculateReceivedAmount(
   platform: Reservation["platform"],
   guestPaidAmount: number,
   commissionConfigs: PlatformCommissionConfig[],
+  guestServiceFee = 0,
 ) {
   if (platform === "own") return 0;
   if (platform === "private") return guestPaidAmount;
-  const commissionTotal = calculatePlatformCommissionBreakdown(platform, guestPaidAmount, commissionConfigs)
+  const serviceFee = platform === "vrbo" ? Math.max(0, guestServiceFee || 0) : 0;
+  const commissionBase = Math.max(0, guestPaidAmount - serviceFee);
+  const commissionTotal = calculatePlatformCommissionBreakdown(platform, commissionBase, commissionConfigs)
     .reduce((total, fee) => total + fee.amount, 0);
-  return Math.round((guestPaidAmount - commissionTotal) * 100) / 100;
+  return Math.round((guestPaidAmount - serviceFee - commissionTotal) * 100) / 100;
 }
 
 function calculatePlatformCommissionBreakdown(
@@ -993,6 +996,7 @@ export default function Reservations() {
   const watchedPlatform = useWatch({ control, name: "platform" });
   const watchedGross = useWatch({ control, name: "grossAmount" });
   const watchedGuestPaid = useWatch({ control, name: "guestPaidAmount" });
+  const watchedGuestServiceFee = useWatch({ control, name: "guestServiceFee" });
   const watchedBookingDate = useWatch({ control, name: "bookingDate" });
   const watchedCleaningCost = useWatch({ control, name: "cleaningCost" });
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
@@ -1053,7 +1057,7 @@ export default function Reservations() {
 
   const guestPaidAmountProvided = hasGuestPaidAmount(watchedGuestPaid);
   const receivedAmountPreview = guestPaidAmountProvided
-    ? calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs)
+    ? calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs, Number(watchedGuestServiceFee) || 0)
     : Number(watchedGross) || 0;
 
   useEffect(() => {
@@ -1062,10 +1066,10 @@ export default function Reservations() {
     } else if (guestPaidAmountProvided) {
       setValue(
         "grossAmount",
-        calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs),
+        calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs, Number(watchedGuestServiceFee) || 0),
       );
     }
-  }, [watchedPlatform, watchedGuestPaid, guestPaidAmountProvided, platformCommissionConfigs, setValue]);
+  }, [watchedPlatform, watchedGuestPaid, watchedGuestServiceFee, guestPaidAmountProvided, platformCommissionConfigs, setValue]);
 
   useEffect(() => {
     const guestPaid = getGuestPaidTaxBase(watchedGuestPaid, watchedGross);
@@ -1168,7 +1172,7 @@ export default function Reservations() {
       ...data,
       guestServiceFee: data.platform === "vrbo" ? data.guestServiceFee : undefined,
       grossAmount: data.status === "cancelled" ? 0 : data.guestPaidAmount !== undefined
-        ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs)
+        ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs, Number(data.guestServiceFee) || 0)
         : data.grossAmount,
     };
     const callbacks = {
@@ -1414,13 +1418,23 @@ export default function Reservations() {
       ]
     : [];
   const totalEstimatedTaxes = estimatedTaxes.reduce((total, tax) => total + tax.amount, 0);
+  const commissionCalculationBase = Math.max(
+    0,
+    getGuestPaidTaxBase(watchedGuestPaid, watchedGross) -
+      (watchedPlatform === "vrbo" ? Number(watchedGuestServiceFee) || 0 : 0),
+  );
   const estimatedCommissions = calculatePlatformCommissionBreakdown(
     watchedPlatform,
-    getGuestPaidTaxBase(watchedGuestPaid, watchedGross),
+    commissionCalculationBase,
     platformCommissionConfigs,
   );
   const totalEstimatedCommissions = estimatedCommissions.reduce((total, commission) => total + commission.amount, 0);
-  const estimatedNet = Math.round((guestPaidTaxBase - totalEstimatedCommissions - totalEstimatedTaxes) * 100) / 100;
+  const estimatedNet = Math.round((
+    guestPaidTaxBase -
+    (watchedPlatform === "vrbo" ? Number(watchedGuestServiceFee) || 0 : 0) -
+    totalEstimatedCommissions -
+    totalEstimatedTaxes
+  ) * 100) / 100;
   const estimatedBenefit = Math.round((estimatedNet - (Number(watchedCleaningCost) || 0)) * 100) / 100;
 
   return (
