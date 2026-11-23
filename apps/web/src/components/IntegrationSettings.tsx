@@ -25,29 +25,22 @@ export function IntegrationSettings() {
 
   const load=async()=>{
     const [status,people]=await Promise.all([
-      authFetch(`${API}/api/integrations/outlook/status`),
+      authFetch(`${API}/api/integrations/gmail/status`),
       authFetch(`${API}/api/integrations/whatsapp/recipients`)
     ]);
     if(status.ok)setConnected((await status.json()).connected);
     if(people.ok)setRecipients(await people.json());
-    const review=await authFetch(`${API}/api/integrations/outlook/review`);
+    const review=await authFetch(`${API}/api/integrations/gmail/review`);
     if(review.ok)setReviewItems(await review.json());
   };
   useEffect(()=>{load().catch(console.error);},[]);
   const connect=async()=>{
-    const r=await authFetch(`${API}/api/integrations/outlook/connect`);
-    const d=await r.json(); if(!r.ok)return setMessage(d.error || "No se pudo conectar Outlook");
-    window.location.href=d.url;
-  };
-  const activateAutomaticSync=async()=>{
-    const r=await authFetch(API+"/api/integrations/outlook/subscription",{method:"POST"});
-    const d=await r.json();
-    setMessage(r.ok?"Sincronización automática activada hasta "+d.expiresAt:(d.error||"No se pudo crear la suscripción"));
+    window.location.href=`${API}/api/gmail/oauth/start`;
   };
   const preview=async()=>{
     setBusy(true);setMessage("");setSelected([]);
     try{
-      const r=await authFetch(`${API}/api/integrations/outlook/manual/preview`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform})});
+      const r=await authFetch(`${API}/api/integrations/gmail/manual/preview`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform})});
       const d=await r.json();if(!r.ok)throw new Error(d.error || "Error");
       setItems(d.items || []);setMessage(`Analizados: ${d.total}; nuevos posibles: ${d.newCount}; duplicados: ${d.duplicates}; revisión: ${d.review}`);
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
@@ -56,7 +49,7 @@ export function IntegrationSettings() {
     if(!selected.length || !confirm(`¿Importar ${selected.length} mensajes seleccionados? No se enviarán WhatsApp históricos.`))return;
     setBusy(true);
     try{
-      const r=await authFetch(`${API}/api/integrations/outlook/manual/import`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform,messageIds:selected})});
+      const r=await authFetch(`${API}/api/integrations/gmail/manual/import`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform,messageIds:selected})});
       const d=await r.json();if(!r.ok)throw new Error(d.error || "Error al importar");
       setMessage(`Importadas: ${d.imported}; duplicadas: ${d.duplicates}; revisión: ${d.review}`);
       setItems(current=>current.filter(x=>!selected.includes(x.messageId)));setSelected([]);
@@ -67,7 +60,7 @@ export function IntegrationSettings() {
     const p=item.parsed_payload||{};
     setBusy(true);
     try{
-      const r=await authFetch(API+"/api/integrations/outlook/review/"+item.id+"/reprocess",{method:"POST",body:JSON.stringify({
+      const r=await authFetch(API+"/api/integrations/gmail/review/"+item.id+"/reprocess",{method:"POST",body:JSON.stringify({
         guestName:p.guestName,checkIn:p.checkIn,checkOut:p.checkOut,guestPaidAmount:p.guestPaidAmount,
         guestsCount:p.guestsCount,childrenCount:p.childrenCount
       })});
@@ -77,7 +70,7 @@ export function IntegrationSettings() {
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
   const ignoreReview=async(id:number)=>{
-    const r=await authFetch(API+"/api/integrations/outlook/review/"+id+"/ignore",{method:"POST"});
+    const r=await authFetch(API+"/api/integrations/gmail/review/"+id+"/ignore",{method:"POST"});
     if(r.ok){setReviewItems(current=>current.filter(item=>item.id!==id));}
   };
   const add=async()=>{
@@ -95,14 +88,14 @@ export function IntegrationSettings() {
     const d=await r.json();setMessage(r.ok?`Prueba enviada: ${d.messageId || "OK"}`:(d.error || "Error WhatsApp"));
   };
   return <Card className="shadow-sm">
-    <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de reservas y WhatsApp</CardTitle></CardHeader>
+    <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de Gmail y WhatsApp</CardTitle></CardHeader>
     <CardContent className="p-6 space-y-6">
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div><h3 className="font-semibold">Outlook</h3><p className="text-sm text-muted-foreground">{connected?"Cuenta conectada":"Cuenta no conectada"}</p></div>
-          <div className="flex gap-2"><Button onClick={connect} disabled={connected}>Conectar Outlook</Button><Button variant="outline" onClick={activateAutomaticSync} disabled={!connected}>Activar sincronización</Button></div>
+          <div><h3 className="font-semibold">Gmail</h3><p className="text-sm text-muted-foreground">{connected?"Cuenta conectada":"Cuenta no conectada"}</p></div>
+          <div className="flex gap-2"><Button onClick={connect} disabled={connected}>Conectar Gmail</Button></div>
         </div>
-        <p className="text-sm text-muted-foreground">Busca mensajes históricos de Airbnb, Booking.com y Vrbo. Analiza primero y selecciona qué importar.</p>
+        <p className="text-sm text-muted-foreground">Conecta una cuenta Gmail y busca correos de Airbnb, Booking.com y Vrbo. Analiza primero los mensajes y selecciona manualmente qué reservas importar. La sincronización automática se configurará después de validar esta prueba.</p>
         <div className="border rounded-md p-3 space-y-2">
           <div className="flex items-center justify-between"><h4 className="font-semibold text-sm">Correos pendientes de revisión</h4><span className="text-xs text-muted-foreground">{reviewItems.length}</span></div>
           {reviewItems.length===0?<p className="text-xs text-muted-foreground">No hay excepciones pendientes.</p>:reviewItems.map(item=>{
