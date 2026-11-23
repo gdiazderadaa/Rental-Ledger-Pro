@@ -35,7 +35,12 @@ export function IntegrationSettings() {
   };
   useEffect(()=>{load().catch(console.error);},[]);
   const connect=async()=>{
-    window.location.href=`${API}/api/gmail/oauth/start`;
+    setBusy(true);setMessage("");
+    try{
+      const r=await authFetch(`${API}/api/integrations/gmail/connect`);
+      const d=await r.json();if(!r.ok)throw new Error(d.error||"No se pudo iniciar la conexión con Gmail");
+      window.location.href=d.url;
+    }catch(e){setMessage((e as Error).message);setBusy(false);}
   };
   const preview=async()=>{
     setBusy(true);setMessage("");setSelected([]);
@@ -93,7 +98,7 @@ export function IntegrationSettings() {
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div><h3 className="font-semibold">Gmail</h3><p className="text-sm text-muted-foreground">{connected?"Cuenta conectada":"Cuenta no conectada"}</p></div>
-          <div className="flex gap-2"><Button onClick={connect} disabled={connected}>Conectar Gmail</Button></div>
+          <div className="flex gap-2"><Button onClick={connect} disabled={connected||busy}>{busy?"Conectando...":"Conectar Gmail"}</Button></div>
         </div>
         <p className="text-sm text-muted-foreground">Conecta una cuenta Gmail y busca correos de Airbnb, Booking.com y Vrbo. Analiza primero los mensajes y selecciona manualmente qué reservas importar. La sincronización automática se configurará después de validar esta prueba.</p>
         <div className="border rounded-md p-3 space-y-2">
