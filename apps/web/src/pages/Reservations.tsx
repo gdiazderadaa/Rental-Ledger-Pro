@@ -106,7 +106,11 @@ function calculatePlatformCommissionBreakdown(
 
   const commission = guestPaidAmount * config.commissionPercentage / 100;
   const paymentFee = guestPaidAmount * config.paymentFeePercentage / 100;
-  const commissionVat = (commission + paymentFee) * config.commissionVatPercentage / 100;
+  const rawCommissionVat = (commission + paymentFee) * config.commissionVatPercentage / 100;
+  // Vrbo's displayed VAT on its commission is truncated to cents (e.g. 44.70 × 21% = 9.38).
+  const commissionVat = platform === "vrbo"
+    ? Math.floor(rawCommissionVat * 100 + 1e-8) / 100
+    : Math.round(rawCommissionVat * 100) / 100;
   return [
     ...(config.commissionPercentage > 0
       ? [{
