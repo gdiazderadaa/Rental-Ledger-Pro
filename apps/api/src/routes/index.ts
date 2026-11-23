@@ -7,6 +7,7 @@ import settingsRouter from "./settings";
 import expensesRouter from "./expenses";
 import { basicAuth } from "../middlewares/auth";
 import integrationsRouter from "./integrations";
+import gmailRouter from "./gmail";
 
 const router: IRouter = Router();
 
@@ -21,5 +22,6 @@ router.use(importRouter);
 router.use(settingsRouter);
 router.use(expensesRouter);
 router.use(integrationsRouter);
+router.use(gmailRouter);
 
 export default router;
