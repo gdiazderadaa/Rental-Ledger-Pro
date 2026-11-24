@@ -141,7 +141,7 @@ function parseGmailMessage(message: any) {
     || body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?([0-9][0-9.,]*)\s*€/i);
   const guestPaidAmount = paidMatch ? parseMoney(paidMatch[1]) : null;
   const adultCountMatch = body.match(/(\d{1,2})\s*(?:adultos?|adults?)\b/i);
-  const childCountMatch = body.match(/(\d{1,2})\s*(?:menores?|niños?|children?|kids?)\b/i);
+  const childCountMatch = body.match(/(\d{1,2})\s*(?:menor(?:es)?|niños?|children?|kids?)\b/i);
   const babyCountMatch = body.match(/(\d{1,2})\s*(?:beb[eé]s?|infants?)\b/i);
   const guestCountMatch = body.match(/(?:Guests|Guest count|Number of guests|huéspedes|n[uú]mero de viajeros)\s*[:：]?\s*(\d{1,2})/i);
   const childrenCount = childCountMatch ? Number(childCountMatch[1]) : 0;
