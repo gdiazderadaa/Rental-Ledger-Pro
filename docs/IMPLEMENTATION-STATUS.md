@@ -14,7 +14,10 @@ This branch contains the Outlook reservation import and WhatsApp notification im
 - External reservation identity, duplicate/stale message protection and linking of exact-match manual reservations.
 - Import calculation reuses `calculateReceivedAmount()`, configured commission settings, accounting-date logic and cleaning-price lookup. It does not apply platform commission twice.
 - Existing cleaning records are kept aligned with modified checkout dates; custom cleaning prices are preserved.
-- WhatsApp recipient management, explicit consent, event preferences, individual templates, durable outbox, retry/recovery and delivery-status webhook.
+- WhatsApp recipient management, explicit consent, event preferences, individual Spanish templates (`reserva_nueva`, `reserva_modificada`, `reserva_cancelada`), durable outbox, retry/recovery and delivery-status webhook.
+- Gmail manual import now queues the matching new/modified/cancelled notification only after a successful import/reprocess and only when `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=true`.
+- The reservation outbox now obeys `META_WHATSAPP_MODE`: `test` uses only `META_WHATSAPP_TEST_ACCESS_TOKEN` and `META_WHATSAPP_TEST_PHONE_NUMBER_ID`, and fails closed rather than using Business credentials. Preview is configured for test mode and `es_ES`.
+- Added six unit tests for template names/parameter order, Spanish formatting, test sender isolation and unsupported events. Run with `pnpm --filter api test:whatsapp`.
 - Vercel cron worker and local setup documentation.
 
 ## Database state
@@ -34,6 +37,8 @@ Aiven development database: `rental-admin-dev` in project `rental-admin`, databa
 
 - GitHub Actions build checks passed on commit `f223ad0` (DB package check, API build, frontend typecheck and frontend build). The final parser adjustment after that run is being checked separately.
 - Real Booking.com confirmation email is structurally sparse; use review editor to supply missing guest/date/guest-paid values until a richer template sample exists.
-- Parser regression tests and full E2E with Microsoft Graph/Meta are still required.
+- Full end-to-end sends through the Meta public test number still require the three Spanish templates to be approved in the WABA attached to that test sender, plus an allow-listed test recipient.
+- Gmail import is currently manual (Preview/Import). A newly arriving Gmail message does not yet trigger automatic processing; Gmail watch/polling must be added separately. Outlook has its own Graph webhook/cron processing.
+- Run the unit suite with `pnpm --filter api test`; full E2E with Gmail and Meta is still required.
 - The Vercel deployment pipeline previously hit deployment rate limits; no current Preview deployment is guaranteed.
 - Do not enable historical WhatsApp sends, create live provider subscriptions or deploy to production until local end-to-end checks pass.
