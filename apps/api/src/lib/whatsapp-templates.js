@@ -38,7 +38,7 @@ export function buildReservationTemplate(eventType, reservation, languageCode = 
   ];
 
   if (eventType !== "cancelled") {
-    parameters.push(String(reservation.guests_count ?? 1));
+    parameters.push(String(reservation.guests_count ?? "No disponible"));
     parameters.push(amountValue(reservation.guest_paid_amount ?? reservation.gross_amount));
   } else {
     parameters.push(String(reservation.guests_count ?? 1));
