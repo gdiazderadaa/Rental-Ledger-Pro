@@ -518,6 +518,9 @@ router.get("/integrations/whatsapp/status", async (_req,res) => {
     phoneNumberIdConfigured: mode === "test"
       ? Boolean(process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID)
       : Boolean(process.env.META_WHATSAPP_PHONE_NUMBER_ID),
+    senderPhoneNumberId: mode === "test"
+      ? process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID || null
+      : process.env.META_WHATSAPP_PHONE_NUMBER_ID || null,
     businessCredentialsConfigured,
     testCredentialsConfigured,
     templateName: templateName || null,
