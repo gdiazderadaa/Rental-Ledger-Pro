@@ -21,6 +21,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Test Gmail reservation parser
+        run: pnpm --filter api test:parser
       - name: Build database package
         run: pnpm --filter api exec tsc -p ../../lib/db/tsconfig.json
       - name: Build API

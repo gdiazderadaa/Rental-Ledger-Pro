@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node ../../esbuild.config.mjs",
     "dev": "pnpm run build && node dist/index.mjs",
-    "start": "node dist/index.mjs"
+    "start": "node dist/index.mjs",
+    "test:parser": "node --test src/lib/gmail-parser.test.mjs"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",
@@ -23,7 +24,6 @@
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    
     "ts-node": "^10.9.2",
     "typescript": "^5.0.0"
   },

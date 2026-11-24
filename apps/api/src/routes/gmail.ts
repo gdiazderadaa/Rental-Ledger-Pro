@@ -4,6 +4,7 @@ import { createDecipheriv } from "node:crypto";
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { getCleaningCostFromDB } from "../lib/pricing";
+import { parseGmailMessage } from "../lib/gmail-parser.js";
 
 const router = Router();
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -48,162 +49,9 @@ async function gmailFetch(path: string, token: string) {
   return data;
 }
 
-function decodeBody(value: string): string {
-  return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
-}
-function collectBody(part: any): string {
-  if (!part) return "";
-  const own = part.body?.data ? decodeBody(part.body.data) : "";
-  return own + (part.parts || []).map(collectBody).join("\n");
-}
-function htmlText(value: string) {
-  return value.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&#39;/g, "'").replace(/&quot;/g, '"')
-    .replace(/\s+/g, " ").trim();
-}
 function header(message: any, name: string) {
   return String(message.payload?.headers?.find((h: any) => h.name?.toLowerCase() === name.toLowerCase())?.value || "");
 }
-function parseMoney(value: string): number | null {
-  const normalized = value.trim().replace(/[^0-9,.-]/g, "");
-  if (!normalized) return null;
-  const comma = normalized.lastIndexOf(",") > normalized.lastIndexOf(".");
-  const canonical = comma ? normalized.replace(/\./g, "").replace(",", ".") : normalized.replace(/,(?=\d{3}(?:\D|$))/g, "");
-  const amount = Number(canonical);
-  return Number.isFinite(amount) ? amount : null;
-}
-function parseGmailMessage(message: any) {
-  const subject = header(message, "Subject");
-  const sender = header(message, "From").toLowerCase();
-  const receivedAt = header(message, "Date");
-  const body = htmlText(collectBody(message.payload));
-  const full = subject + " " + body;
-  let platform: "airbnb" | "booking" | "vrbo" | null = null;
-  if (/airbnb\./i.test(sender) || /airbnb/i.test(subject)) platform = "airbnb";
-  else if (/booking\.com/i.test(sender) || /booking\.com/i.test(subject) || /booking confirmation/i.test(body)) platform = "booking";
-  else if (/vrbo|homeaway/i.test(sender) || /vrbo|homeaway/i.test(subject) || /vrbo\.com/i.test(body)) platform = "vrbo";
-  if (!platform || /invoice|payment reminder|newsletter|offers|novedades/i.test(subject)) return null;
-
-  const cancelled = /cancelled|canceled|cancellation|cancelación|reserva cancelada/i.test(subject + " " + body.slice(0, 700));
-  const modified = /reservation updated|booking modified|reservation changed|modificad[ao]|reserva modificada/i.test(subject);
-  const confirmed = /reservation confirmed|new booking confirmed|new booking!|new reservation|booking confirmation|reservation confirmation|booking confirmed|reserva está confirmada|instant booking|booking accepted|booking is confirmed|reservation is confirmed|confirmed reservation|reserva inmediata/i.test(subject + " " + body.slice(0, 600));
-  const bookingRequest = platform === "booking" && /new booking request|booking request|accept or decline/i.test(subject + " " + body.slice(0, 800));
-  if (!cancelled && !modified && !confirmed && !bookingRequest) return null;
-  const eventType = cancelled ? "cancelled" : modified ? "modified" : "new";
-
-  const idMatch = full.match(/\bHA-[A-Z0-9]{5,}\b/i) || full.match(/\bHM[A-Z0-9]{8,}\b/) ||
-    full.match(/(?:reservation number|confirmation number|booking number|reservation ID|booking ID)\s*[:#—-]?\s*([A-Z0-9-]{6,})/i) ||
-    subject.match(/\((\d{8,12}),/);
-  const externalReservationId = idMatch ? (idMatch[1] || idMatch[0]) : null;
-
-  let guestName: string | null = null;
-  const vrboSubjectName = platform === "vrbo"
-    ? subject.match(/(?:instant booking|reserva inmediata)\s+(?:de\s+)?(.+?)\s*:/i)
-    : null;
-  const vrboNameMatch = platform === "vrbo"
-    ? body.match(/(?:traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*(.+?)(?=\s+(?:tel[eé]fono|phone|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\b|$)/i)
-    : null;
-  const bookingNameMatch = platform === "booking"
-    ? body.match(/(?:guest(?:'s)?(?:\s+full)?\s+name|name\s+of\s+guest|booker(?:\s+name)?|lead guest|primary guest|main guest|customer name|(?<!from )(?<!from the )guest)\s*[:：|]\s*([A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*(?:\s+[A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*){0,5})(?=\s+(?:message(?:\s+from)?|request|check[- ]?in|check[- ]?out|arrival|departure|number of guests|guests|adults?|children|rooms?|total|booking|reservation|phone|email|country|address|property)\b|[|;]|$)/iu)
-    : null;
-  const nameMatch = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
-    || body.match(/Your reservation with (.+?) has been updated/i)
-    || vrboSubjectName
-    || vrboNameMatch
-    || bookingNameMatch
-    || (platform !== "booking" ? body.match(/(?:guest name|name of guest|customer name|booker name|booked by|traveller name|traveler name|nombre del viajero|nombre del huésped)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i) : null);
-  if (nameMatch) guestName = nameMatch[1].trim().replace(/\s+/g, " ");
-
-  const monthMap: Record<string, number> = {jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
-  type ParsedDate = { day: number; month: number; explicitYear: number | null };
-  const monthNames = Object.keys(monthMap).join("|");
-  const parseDateToken = (value: string): ParsedDate | null => {
-    const text = value.slice(0, 180);
-    let match = text.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
-    if (match) return { day: Number(match[3]), month: Number(match[2]), explicitYear: Number(match[1]) };
-    match = text.match(/\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b/);
-    if (match) return { day: Number(match[1]), month: Number(match[2]), explicitYear: Number(match[3]) };
-    const weekday = "(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[,\\s]+)?";
-    const dayFirst = new RegExp("\\b" + weekday + "(\\d{1,2})\\s+(" + monthNames + ")(?:,?\\s+(20\\d{2}))?\\b", "i").exec(text);
-    if (dayFirst) return { day: Number(dayFirst[1]), month: monthMap[dayFirst[2].toLowerCase()], explicitYear: dayFirst[3] ? Number(dayFirst[3]) : null };
-    const monthFirst = new RegExp("\\b" + weekday + "(" + monthNames + ")\\s+(\\d{1,2})(?:,?\\s+(20\\d{2}))?\\b", "i").exec(text);
-    if (monthFirst) return { day: Number(monthFirst[2]), month: monthMap[monthFirst[1].toLowerCase()], explicitYear: monthFirst[3] ? Number(monthFirst[3]) : null };
-    return null;
-  };
-  const validIsoDate = (day: number, month: number, year: number) => {
-    const value = new Date(Date.UTC(year, month - 1, day));
-    return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day;
-  };
-  let checkIn: string | null = null, checkOut: string | null = null;
-  const internalTimestamp = Number(message.internalDate);
-  const headerTimestamp = Date.parse(receivedAt);
-  const received = new Date(Number.isFinite(internalTimestamp) && internalTimestamp > 0
-    ? internalTimestamp
-    : Number.isFinite(headerTimestamp) ? headerTimestamp : Date.now());
-  const receivedYear = received.getUTCFullYear();
-  const dateAfterLabel = (label: RegExp) => {
-    const labelMatch = label.exec(body);
-    if (!labelMatch) return null;
-    return parseDateToken(body.slice(labelMatch.index + labelMatch[0].length, labelMatch.index + labelMatch[0].length + 180));
-  };
-  const inDate = dateAfterLabel(/\b(?:check[\s-]?in|arrival(?:\s+date)?)\b\s*(?:date)?\s*[:：-]?/i)
-    || (platform === "airbnb" ? parseDateToken(subject.match(/\barrives?\s+(.+)$/i)?.[1] || "") : null)
-    || (platform === "booking" && !bookingRequest ? parseDateToken(subject) : null);
-  const outDate = dateAfterLabel(/\b(?:check[\s-]?out|departure(?:\s+date)?)\b\s*(?:date)?\s*[:：-]?/i);
-  const formatDate = (value: ParsedDate, year: number) => {
-    if (!validIsoDate(value.day, value.month, year)) return null;
-    return year + "-" + String(value.month).padStart(2,"0") + "-" + String(value.day).padStart(2,"0");
-  };
-  let checkInYear = inDate?.explicitYear ?? receivedYear;
-  if (inDate && !inDate.explicitYear &&
-      Date.UTC(checkInYear,inDate.month-1,inDate.day) < Date.UTC(receivedYear,received.getUTCMonth(),received.getUTCDate()) - 45*86400000) {
-    checkInYear++;
-  }
-  if (inDate) checkIn = formatDate(inDate,checkInYear);
-  if (outDate) {
-    let checkOutYear = outDate.explicitYear ?? checkInYear;
-    if (!outDate.explicitYear && inDate &&
-        Date.UTC(checkOutYear,outDate.month-1,outDate.day) < Date.UTC(checkInYear,inDate.month-1,inDate.day)) {
-      checkOutYear++;
-    }
-    checkOut = formatDate(outDate,checkOutYear);
-  }
-  let paidMatch: RegExpMatchArray | null = null;
-  if (platform === "airbnb") {
-    const guestPaidSection = body.match(/guest paid([\s\S]*?)(?:host payout|payout summary|you earn|$)/i)?.[1] || "";
-    paidMatch = guestPaidSection.match(/\btotal(?:\s*\(\s*EUR\s*\))?\s*(?:€|EUR)?\s*([0-9][0-9.,]*)/i)
-      || guestPaidSection.match(/\btotal(?:\s*\(\s*EUR\s*\))?\s*([0-9][0-9.,]*)\s*€/i);
-  } else if (platform === "booking") {
-    paidMatch = body.match(/\btotal price\s*[:：]?\s*(?:EUR\s*)?€?\s*([0-9][0-9.,]*)/i)
-      || body.match(/\btotal price\s*[:：]?\s*([0-9][0-9.,]*)\s*€/i);
-  } else {
-    paidMatch = body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total|total price|total amount)\b[\s\S]{0,100}?(?:€|EUR\s*)\s*([0-9][0-9.,]*)/i)
-      || body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total|total price|total amount)\b[\s\S]{0,100}?([0-9][0-9.,]*)\s*€/i);
-  }
-  const guestPaidAmount = paidMatch ? parseMoney(paidMatch[1]) : null;
-  const adultCountMatch = body.match(/(\d{1,2})\s*(?:adultos?|adults?)\b/i);
-  const childCountMatch = body.match(/(\d{1,2})\s*(?:menor(?:es)?|niños?|children?|kids?)\b/i);
-  const babyCountMatch = body.match(/(\d{1,2})\s*(?:beb[eé]s?|infants?)\b/i);
-  const guestCountMatch = body.match(/(?:Guests|Guest count|Number of guests|huéspedes|n[uú]mero de viajeros)\s*[:：]?\s*(\d{1,2})/i);
-  const childrenCount = childCountMatch ? Number(childCountMatch[1]) : 0;
-  const babiesCount = babyCountMatch ? Number(babyCountMatch[1]) : 0;
-  const guestsCount = adultCountMatch
-    ? Number(adultCountMatch[1]) + childrenCount + babiesCount
-    : guestCountMatch ? Number(guestCountMatch[1]) : Math.max(1, childrenCount + babiesCount);
-  const propertyIdMatch = full.match(/property\s*ID\s*[:#]?\s*([A-Z0-9_-]+)/i);
-  const unitIdMatch = full.match(/unit\s*(?:ID)?\s*[:#]?\s*([A-Z0-9_-]+)/i);
-  const propertyId = propertyIdMatch?.[1] || null;
-  const unitId = unitIdMatch?.[1] || null;
-  const complete = Boolean(externalReservationId) && (cancelled || Boolean(guestName && checkIn && checkOut && guestPaidAmount !== null));
-  const reason = bookingRequest ? "Solicitud pendiente de aceptación; no se importa como reserva."
-    : complete ? null : "Faltan datos verificables de la reserva; completa los campos antes de importarla.";
-  return { messageId: message.id, subject, sender, receivedAt: new Date(Number(message.internalDate || Date.now())).toISOString(),
-    platform, eventType, externalReservationId, guestName, checkIn, checkOut, guestPaidAmount, guestsCount,
-    childrenCount, babiesCount, bookingRequest, propertyId, unitId,
-    status: bookingRequest ? "review" : complete ? "ready" : "review", reason };
-}
-
 async function listGmailMessages(from: string, to: string, platform?: string) {
   if (!/^20\d{2}-\d{2}-\d{2}$/.test(from) || !/^20\d{2}-\d{2}-\d{2}$/.test(to) || from > to) throw new Error("Rango de fechas no válido");
   const token = await gmailAccessToken();
