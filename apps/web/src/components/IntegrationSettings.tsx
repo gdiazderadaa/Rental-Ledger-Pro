@@ -71,8 +71,8 @@ export function IntegrationSettings() {
     setBusy(true);
     try{
       const r=await authFetch(API+"/api/integrations/gmail/review/"+item.id+"/reprocess",{method:"POST",body:JSON.stringify({
-        guestName:p.guestName,checkIn:p.checkIn,checkOut:p.checkOut,guestPaidAmount:p.guestPaidAmount,
-        guestsCount:p.guestsCount,childrenCount:p.childrenCount
+        externalReservationId:p.externalReservationId,guestName:p.guestName,checkIn:p.checkIn,checkOut:p.checkOut,guestPaidAmount:p.guestPaidAmount,
+        guestsCount:p.guestsCount,childrenCount:p.childrenCount,babiesCount:p.babiesCount
       })});
       const d=await r.json();if(!r.ok)throw new Error(d.error||"No se pudo reprocessar");
       setMessage("Reserva importada correctamente. No se ha enviado ninguna notificación histórica.");
@@ -135,7 +135,8 @@ export function IntegrationSettings() {
             const p=item.parsed_payload||{};
             return <div key={item.id} className="border-t pt-3 space-y-2 text-sm">
               <div className="flex items-start justify-between gap-2"><span className="min-w-0"><strong>{item.platform||"Correo"} · {item.event_type||"evento"}</strong><br/>{item.subject}<br/><span className="text-xs text-muted-foreground">{item.error||"Datos incompletos"}</span></span><Button size="sm" variant="outline" onClick={()=>ignoreReview(item.id)}>Ignorar</Button></div>
-              {item.external_reservation_id?<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {item.external_reservation_id || item.platform!=="booking"?<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div><Label>ID de reserva</Label><Input value={p.externalReservationId||""} onChange={e=>updateReviewField(item.id,"externalReservationId",e.target.value)} placeholder="Identificador de la plataforma"/></div>
                 <div><Label>Huésped</Label><Input value={p.guestName||""} onChange={e=>updateReviewField(item.id,"guestName",e.target.value)} placeholder="Nombre completo"/></div>
                 <div><Label>Total pagado por huésped (€)</Label><Input type="number" min="0" step="0.01" value={p.guestPaidAmount??""} onChange={e=>updateReviewField(item.id,"guestPaidAmount",e.target.value===""?"":Number(e.target.value))}/></div>
                 <div><Label>Entrada</Label><Input type="date" value={p.checkIn||""} onChange={e=>updateReviewField(item.id,"checkIn",e.target.value)}/></div>
@@ -143,7 +144,7 @@ export function IntegrationSettings() {
                 <div><Label>Huéspedes</Label><Input type="number" min="1" step="1" value={p.guestsCount??1} onChange={e=>updateReviewField(item.id,"guestsCount",Number(e.target.value))}/></div>
                 <div><Label>Menores</Label><Input type="number" min="0" step="1" value={p.childrenCount??0} onChange={e=>updateReviewField(item.id,"childrenCount",Number(e.target.value))}/></div>
                 <div className="sm:col-span-2"><Button size="sm" disabled={busy} onClick={()=>reprocessReview(item)}>Guardar y crear/actualizar reserva</Button></div>
-              </div>:<p className="text-xs text-muted-foreground">Solicitud sin número de reserva confirmado. No se importará; espera al correo de confirmación.</p>}
+              </div>:<p className="text-xs text-muted-foreground">Solicitud Booking.com sin identificador confirmado. Se vinculará automáticamente cuando llegue una confirmación compatible; si hay varias coincidencias, quedará pendiente de revisión.</p>}
             </div>;
           })}
         </div>

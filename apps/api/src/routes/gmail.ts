@@ -99,14 +99,14 @@ function parseGmailMessage(message: any) {
 
   let guestName: string | null = null;
   const vrboNameMatch = platform === "vrbo"
-    ? body.match(/(?:traveller name|traveler name|nombre del viajero)\\s*[:：|]?\\s*(.+?)(?=\\s+(?:tel[eé]fono(?:\\s+del)?(?:\\s+viajero)?|phone(?:\\s+number)?|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\\b|$)/i)
+    ? body.match(/(?:traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*(.+?)(?=\s+(?:tel[eé]fono(?:\s+del)?(?:\s+viajero)?|phone(?:\s+number)?|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\b|$)/i)
     : null;
-  const nameMatch = subject.match(/reservation confirmed\\s*[-–]\\s*(.+?)\\s+arrives\\s+\\d{1,2}\\s+[A-Za-z]+/i)
+  const nameMatch = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i)
     || vrboNameMatch
-    || body.match(/(?:guest name|traveller name|traveler name|nombre del viajero)\\s*[:：|]?\\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i)
-    || subject.match(/(?:instant booking|reserva inmediata)\\s+(?:de\\s+)?(.+?)\\s*:/i);
-  if (nameMatch) guestName = nameMatch[1].trim().replace(/\\s+/g, " ");
+    || body.match(/(?:guest name|traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i)
+    || subject.match(/(?:instant booking|reserva inmediata)\s+(?:de\s+)?(.+?)\s*:/i);
+  if (nameMatch) guestName = nameMatch[1].trim().replace(/\s+/g, " ");
 
   const monthMap:
 
@@ -133,7 +133,7 @@ function parseGmailMessage(message: any) {
     }
   }
   if (platform === "booking" && !checkIn) {
-    const subjectDate = subject.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?[,]?\\s*(\\d{1,2})\\s+([A-Za-z]+)\\s+(20\\d{2})/i);
+    const subjectDate = subject.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?[,]?\s*(\d{1,2})\s+([A-Za-z]+)\s+(20\d{2})/i);
     if (subjectDate) {
       const month = monthMap[subjectDate[2].toLowerCase()];
       if (month) checkIn = `${subjectDate[3]}-${String(month).padStart(2,"0")}-${String(Number(subjectDate[1])).padStart(2,"0")}`;
@@ -142,17 +142,17 @@ function parseGmailMessage(message: any) {
   const paidMatch = body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?(?:€|EUR\s*)\s*([0-9][0-9.,]*)/i)
     || body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?([0-9][0-9.,]*)\s*€/i);
   const guestPaidAmount = paidMatch ? parseMoney(paidMatch[1]) : null;
-  const adultCountMatch = body.match(/(\\d{1,2})\\s*(?:adultos?|adults?)\\b/i);
-  const childCountMatch = body.match(/(\\d{1,2})\\s*(?:menores?|niños?|children?|kids?)\\b/i);
-  const babyCountMatch = body.match(/(\\d{1,2})\\s*(?:beb[eé]s?|infants?)\\b/i);
-  const guestCountMatch = body.match(/(?:Guests|Guest count|Number of guests|huéspedes|n[uú]mero de viajeros)\\s*[:：]?\\s*(\\d{1,2})/i);
+  const adultCountMatch = body.match(/(\d{1,2})\s*(?:adultos?|adults?)\b/i);
+  const childCountMatch = body.match(/(\d{1,2})\s*(?:menores?|niños?|children?|kids?)\b/i);
+  const babyCountMatch = body.match(/(\d{1,2})\s*(?:beb[eé]s?|infants?)\b/i);
+  const guestCountMatch = body.match(/(?:Guests|Guest count|Number of guests|huéspedes|n[uú]mero de viajeros)\s*[:：]?\s*(\d{1,2})/i);
   const childrenCount = childCountMatch ? Number(childCountMatch[1]) : 0;
   const babiesCount = babyCountMatch ? Number(babyCountMatch[1]) : 0;
   const guestsCount = adultCountMatch
     ? Number(adultCountMatch[1]) + childrenCount + babiesCount
     : guestCountMatch ? Number(guestCountMatch[1]) : Math.max(1, childrenCount + babiesCount);
-  const propertyIdMatch = full.match(/property\\s*ID\\s*[:#]?\\s*([A-Z0-9_-]+)/i);
-  const unitIdMatch = full.match(/unit\\s*(?:ID)?\\s*[:#]?\\s*([A-Z0-9_-]+)/i);
+  const propertyIdMatch = full.match(/property\s*ID\s*[:#]?\s*([A-Z0-9_-]+)/i);
+  const unitIdMatch = full.match(/unit\s*(?:ID)?\s*[:#]?\s*([A-Z0-9_-]+)/i);
   const propertyId = propertyIdMatch?.[1] || null;
   const unitId = unitIdMatch?.[1] || null;
   const complete = Boolean(externalReservationId) && (cancelled || Boolean(guestName && checkIn && checkOut && guestPaidAmount !== null));
@@ -254,8 +254,8 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     const checkIn = String(p.checkIn || ""), checkOut = String(p.checkOut || "");
     const paid = Number(p.guestPaidAmount), guests = Number(p.guestsCount || 1);
     const children = Number(p.childrenCount || 0), babies = Number(p.babiesCount || 0);
-    if (!p.externalReservationId || !guestName || !/^20\\d{2}-\\d{2}-\\d{2}$/.test(checkIn) ||
-        !/^20\\d{2}-\\d{2}-\\d{2}$/.test(checkOut) || !Number.isFinite(paid) || paid < 0 ||
+    if (!p.externalReservationId || !guestName || !/^20\d{2}-\d{2}-\d{2}$/.test(checkIn) ||
+        !/^20\d{2}-\d{2}-\d{2}$/.test(checkOut) || !Number.isFinite(paid) || paid < 0 ||
         !Number.isInteger(guests) || guests < 1 || !Number.isInteger(children) || children < 0 ||
         !Number.isInteger(babies) || babies < 0 || children + babies > guests) return res.status(400).json({error:"Completa huésped, fechas, total pagado e identificador de reserva."});
     const nights = Math.round((Date.parse(checkOut+"T00:00:00Z")-Date.parse(checkIn+"T00:00:00Z"))/86400000);
