@@ -29,6 +29,10 @@ test("unrelated email is ignored",()=>{
 test("Airbnb cancellation: detect cancelled event and exact reservation ID",()=>{
  const p=parseGmailMessage(airbnbCancellation); assert.equal(p.platform,"airbnb"); assert.equal(p.eventType,"cancelled"); assert.equal(p.externalReservationId,"HMJ4FRAEZR"); assert.equal(p.status,"ready");
 });
+test("Vrbo cancellation: detect cancelled event and exact reservation ID",()=>{
+ const p=parseGmailMessage(message({id:"vrbo-cancelled",from:"sender@messages.homeaway.com",subject:"Reserva cancelada: Amaia Del campo - Vrbo España",date:"2026-11-23T09:00:00Z",body:"La reserva HA-L0F0WH ha sido cancelada. Las fechas vuelven a estar disponibles."}));
+ assert.equal(p.platform,"vrbo"); assert.equal(p.eventType,"cancelled"); assert.equal(p.externalReservationId,"HA-L0F0WH"); assert.equal(p.status,"ready");
+});
 test("Booking.com cancellation: detect cancelled event and exact reservation ID",()=>{
  const p=parseGmailMessage(bookingCancellation); assert.equal(p.platform,"booking"); assert.equal(p.eventType,"cancelled"); assert.equal(p.externalReservationId,"5100899398"); assert.equal(p.status,"ready");
 });
