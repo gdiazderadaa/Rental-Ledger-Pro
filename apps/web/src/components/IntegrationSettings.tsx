@@ -65,7 +65,16 @@ export function IntegrationSettings() {
       await load();
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
-  const updateReviewField=(id:number,key:string,value:any)=>setReviewItems(current=>current.map(item=>item.id===id?{...item,parsed_payload:{...(item.parsed_payload||{}),[key]:value}}:item));
+  const updateReviewField=(id:number,key:string,value:any)=>setReviewItems(current=>current.map(item=>{
+    if(item.id!==id)return item;
+    const p=item.parsed_payload||{};
+    const next={...p,[key]:value};
+    if(key==="childrenCount"||key==="babiesCount"){
+      const adults=Math.max(1,Number(p.guestsCount??1)-Number(p.childrenCount??0)-Number(p.babiesCount??0));
+      next.guestsCount=adults+Number(next.childrenCount??0)+Number(next.babiesCount??0);
+    }
+    return {...item,parsed_payload:next};
+  }));
   const reprocessReview=async(item:any)=>{
     const p=item.parsed_payload||{};
     setBusy(true);
@@ -141,9 +150,9 @@ export function IntegrationSettings() {
                 <div><Label>Total pagado por huésped (€)</Label><Input type="number" min="0" step="0.01" value={p.guestPaidAmount??""} onChange={e=>updateReviewField(item.id,"guestPaidAmount",e.target.value===""?"":Number(e.target.value))}/></div>
                 <div><Label>Entrada</Label><Input type="date" value={p.checkIn||""} onChange={e=>updateReviewField(item.id,"checkIn",e.target.value)}/></div>
                 <div><Label>Salida</Label><Input type="date" value={p.checkOut||""} onChange={e=>updateReviewField(item.id,"checkOut",e.target.value)}/></div>
-                <div><Label>Huéspedes</Label><Input type="number" min="1" step="1" value={p.guestsCount??1} onChange={e=>updateReviewField(item.id,"guestsCount",Number(e.target.value))}/></div>
-                <div><Label>Menores</Label><Input type="number" min="0" step="1" value={p.childrenCount??0} onChange={e=>updateReviewField(item.id,"childrenCount",Number(e.target.value))}/></div>
-                <div><Label>Bebés</Label><Input type="number" min="0" step="1" value={p.babiesCount??0} onChange={e=>updateReviewField(item.id,"babiesCount",Number(e.target.value))}/></div>
+                <div><Label>Adultos</Label><Input type="number" min="1" step="1" value={Math.max(1,Number(p.guestsCount??1)-Number(p.childrenCount??0)-Number(p.babiesCount??0))} onChange={e=>updateReviewField(item.id,"guestsCount",Math.max(1,Number(e.target.value)||1)+Number(p.childrenCount??0)+Number(p.babiesCount??0))}/></div>
+                <div><Label>Menores</Label><Input type="number" min="0" step="1" value={p.childrenCount??0} onChange={e=>updateReviewField(item.id,"childrenCount",Math.max(0,Number(e.target.value)||0))}/></div>
+                <div><Label>Bebés</Label><Input type="number" min="0" step="1" value={p.babiesCount??0} onChange={e=>updateReviewField(item.id,"babiesCount",Math.max(0,Number(e.target.value)||0))}/></div>
                 <div className="sm:col-span-2"><Button size="sm" disabled={busy} onClick={()=>reprocessReview(item)}>Guardar y crear/actualizar reserva</Button></div>
               </div>:<p className="text-xs text-muted-foreground">Solicitud Booking.com sin identificador confirmado. Se vinculará automáticamente cuando llegue una confirmación compatible; si hay varias coincidencias, quedará pendiente de revisión.</p>}
             </div>;

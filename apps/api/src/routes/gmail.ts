@@ -87,7 +87,7 @@ function parseGmailMessage(message: any) {
 
   const cancelled = /cancelled|canceled|cancellation|cancelación|reserva cancelada/i.test(subject + " " + body.slice(0, 700));
   const modified = /reservation updated|booking modified|reservation changed|modificad[ao]|reserva modificada/i.test(subject);
-  const confirmed = /reservation confirmed|new booking confirmed|new booking!|new reservation|booking confirmation|reservation confirmation|booking confirmed|reserva está confirmada|instant booking/i.test(subject + " " + body.slice(0, 600));
+  const confirmed = /reservation confirmed|new booking confirmed|new booking!|new reservation|booking confirmation|reservation confirmation|booking confirmed|reserva está confirmada|instant booking|booking accepted|booking is confirmed|reservation is confirmed|confirmed reservation|reserva inmediata/i.test(subject + " " + body.slice(0, 600));
   const bookingRequest = platform === "booking" && /new booking request|booking request|accept or decline/i.test(subject + " " + body.slice(0, 800));
   if (!cancelled && !modified && !confirmed && !bookingRequest) return null;
   const eventType = cancelled ? "cancelled" : modified ? "modified" : "new";
@@ -98,36 +98,57 @@ function parseGmailMessage(message: any) {
   const externalReservationId = idMatch ? (idMatch[1] || idMatch[0]) : null;
 
   let guestName: string | null = null;
+  const vrboSubjectName = platform === "vrbo"
+    ? subject.match(/(?:instant booking|reserva inmediata)\s+(?:de\s+)?(.+?)\s*:/i)
+    : null;
   const vrboNameMatch = platform === "vrbo"
-    ? body.match(/(?:traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*(.+?)(?=\s+(?:tel[eé]fono(?:\s+del)?(?:\s+viajero)?|phone(?:\s+number)?|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\b|$)/i)
+    ? body.match(/(?:traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*(.+?)(?=\s+(?:tel[eé]fono|phone|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\b|$)/i)
     : null;
   const nameMatch = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i)
+    || vrboSubjectName
     || vrboNameMatch
-    || body.match(/(?:guest name|traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i)
-    || subject.match(/(?:instant booking|reserva inmediata)\s+(?:de\s+)?(.+?)\s*:/i);
+    || body.match(/(?:guest name|name of guest|customer name|booker name|booked by|guest|traveller name|traveler name|nombre del viajero|nombre del hu[eé]sped)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i);
   if (nameMatch) guestName = nameMatch[1].trim().replace(/\s+/g, " ");
 
   const monthMap: Record<string, number> = {jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
   let checkIn: string | null = null, checkOut: string | null = null;
-  const dates = [...body.matchAll(/(?:check[- ]?in|check[- ]?out)\s*[:：]?\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*(\d{1,2})\s+([A-Za-záéíóú]+)(?:\s+(20\d{2}))?/gi)];
-  if (dates.length >= 2) {
-    const received = new Date(receivedAt || Date.now());
-    const receivedYear = Number.isNaN(received.getTime()) ? new Date().getFullYear() : received.getFullYear();
-    const m1 = monthMap[String(dates[0][2]).toLowerCase()], m2 = monthMap[String(dates[1][2]).toLowerCase()];
-    if (m1 && m2) {
-      let y1 = Number(dates[0][3] || receivedYear), y2 = Number(dates[1][3] || y1);
-      if (!dates[0][3] && m1 < received.getMonth()+1) y1++;
-      if (!dates[1][3] && (m2 < m1 || (m2 === m1 && Number(dates[1][1]) < Number(dates[0][1])))) y2++;
-      checkIn = `${y1}-${String(m1).padStart(2,"0")}-${String(Number(dates[0][1])).padStart(2,"0")}`;
-      checkOut = `${y2}-${String(m2).padStart(2,"0")}-${String(Number(dates[1][1])).padStart(2,"0")}`;
+  const received = new Date(Number(message.internalDate || Date.now()));
+  const receivedYear = Number.isNaN(received.getTime()) ? new Date().getFullYear() : received.getUTCFullYear();
+  const parseLabeledDate = (label: "check[- ]?in" | "check[- ]?out") => {
+    const match = body.match(new RegExp(`\\b${label}\\s*[:：]?\\s*(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[,\\s]+)?(\\d{1,2})\\s+([A-Za-záéíóú]+)(?:\\s+(20\\d{2}))?`, "i"));
+    if (!match) return null;
+    const month = monthMap[match[2].toLowerCase()];
+    if (!month) return null;
+    const day = Number(match[1]);
+    let year = Number(match[3] || receivedYear);
+    if (!match[3]) {
+      const candidate = Date.UTC(year, month - 1, day);
+      const receivedDay = Date.UTC(received.getUTCFullYear(), received.getUTCMonth(), received.getUTCDate());
+      if (candidate < receivedDay - 45 * 86400000) year++;
     }
+    return { day, month, year, explicitYear: Boolean(match[3]) };
+  };
+  const formatDate = (value: {day:number;month:number;year:number}) =>
+    `${value.year}-${String(value.month).padStart(2,"0")}-${String(value.day).padStart(2,"0")}`;
+  const inDate = parseLabeledDate("check[- ]?in");
+  const outDate = parseLabeledDate("check[- ]?out");
+  if (inDate) checkIn = formatDate(inDate);
+  if (outDate) {
+    if (!outDate.explicitYear && inDate && (outDate.month < inDate.month || (outDate.month === inDate.month && outDate.day <= inDate.day))) {
+      outDate.year = inDate.year + 1;
+    } else if (!outDate.explicitYear && inDate && outDate.year < inDate.year) outDate.year = inDate.year;
+    checkOut = formatDate(outDate);
   }
-  if (platform === "vrbo") {
-    const range = body.match(/(\d{1,2})\s+(ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sep|septiembre|oct|octubre|nov|noviembre|dic|diciembre)\s*[-–]\s*(\d{1,2})\s+(ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sep|septiembre|oct|octubre|nov|noviembre|dic|diciembre)\s+(20\d{2})/i);
+  if (platform === "vrbo" && (!checkIn || !checkOut)) {
+    const range = body.match(/(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene(?:ro)?|febrero|marzo|abr(?:il)?|mayo|junio|julio|ago(?:sto)?|septiembre|octubre|noviembre|dic(?:iembre)?)\s*[-–]\s*(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene(?:ro)?|febrero|marzo|abr(?:il)?|mayo|junio|julio|ago(?:sto)?|septiembre|octubre|noviembre|dic(?:iembre)?)\s+(20\d{2})/i);
     if (range) {
-      const y=Number(range[5]),m1=monthMap[range[2].toLowerCase()],m2=monthMap[range[4].toLowerCase()];
-      if(m1&&m2){checkIn=`${y}-${String(m1).padStart(2,"0")}-${String(Number(range[1])).padStart(2,"0")}`;checkOut=`${y}-${String(m2).padStart(2,"0")}-${String(Number(range[3])).padStart(2,"0")}`;}
+      const year = Number(range[5]), month1 = monthMap[range[2].toLowerCase()], month2 = monthMap[range[4].toLowerCase()];
+      if (month1 && month2) {
+        checkIn = `${year}-${String(month1).padStart(2,"0")}-${String(Number(range[1])).padStart(2,"0")}`;
+        const outYear = month2 < month1 ? year + 1 : year;
+        checkOut = `${outYear}-${String(month2).padStart(2,"0")}-${String(Number(range[3])).padStart(2,"0")}`;
+      }
     }
   }
   if (platform === "booking" && !checkIn) {
@@ -137,8 +158,18 @@ function parseGmailMessage(message: any) {
       if (month) checkIn = `${subjectDate[3]}-${String(month).padStart(2,"0")}-${String(Number(subjectDate[1])).padStart(2,"0")}`;
     }
   }
-  const paidMatch = body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?(?:€|EUR\s*)\s*([0-9][0-9.,]*)/i)
-    || body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?([0-9][0-9.,]*)\s*€/i);
+  let paidMatch: RegExpMatchArray | null = null;
+  if (platform === "airbnb") {
+    const guestPaidSection = body.match(/guest paid([\s\S]*?)(?:host payout|payout summary|you earn|$)/i)?.[1] || "";
+    paidMatch = guestPaidSection.match(/\btotal(?:\s*\(\s*EUR\s*\))?\s*(?:€|EUR)?\s*([0-9][0-9.,]*)/i)
+      || guestPaidSection.match(/\btotal(?:\s*\(\s*EUR\s*\))?\s*([0-9][0-9.,]*)\s*€/i);
+  } else if (platform === "booking") {
+    paidMatch = body.match(/\btotal price\s*[:：]?\s*(?:EUR\s*)?€?\s*([0-9][0-9.,]*)/i)
+      || body.match(/\btotal price\s*[:：]?\s*([0-9][0-9.,]*)\s*€/i);
+  } else {
+    paidMatch = body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total|total price|total amount)\b[\s\S]{0,100}?(?:€|EUR\s*)\s*([0-9][0-9.,]*)/i)
+      || body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total|total price|total amount)\b[\s\S]{0,100}?([0-9][0-9.,]*)\s*€/i);
+  }
   const guestPaidAmount = paidMatch ? parseMoney(paidMatch[1]) : null;
   const adultCountMatch = body.match(/(\d{1,2})\s*(?:adultos?|adults?)\b/i);
   const childCountMatch = body.match(/(\d{1,2})\s*(?:menor(?:es)?|niños?|children?|kids?)\b/i);
@@ -232,11 +263,11 @@ router.get("/integrations/gmail/status", async (_req,res) => {
 });
 
 router.get("/integrations/gmail/review", async (_req,res) => {
-  const result = await pool.query("SELECT id,platform,external_reservation_id,event_type,received_at,subject,sender,error,parsed_payload FROM reservation_email_messages WHERE provider_message_id LIKE 'gmail:%' AND status='review' ORDER BY received_at DESC LIMIT 100");
+  const result = await pool.query("SELECT id,platform,external_reservation_id,event_type,received_at,subject,sender,error,parsed_payload FROM reservation_email_messages WHERE provider_message_id LIKE 'gmail:%' AND (status='review' OR (status='processed' AND external_reservation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.platform=reservation_email_messages.platform AND r.external_reservation_id=reservation_email_messages.external_reservation_id))) ORDER BY received_at DESC LIMIT 100");
   res.json(result.rows);
 });
 router.post("/integrations/gmail/review/:id/ignore", async (req,res) => {
-  const result = await pool.query("UPDATE reservation_email_messages SET status='ignored',processed_at=now() WHERE id=$1 AND provider_message_id LIKE 'gmail:%' AND status='review' RETURNING id",[Number(req.params.id)]);
+  const result = await pool.query("UPDATE reservation_email_messages SET status='ignored',processed_at=now() WHERE id=$1 AND provider_message_id LIKE 'gmail:%' AND (status='review' OR (status='processed' AND external_reservation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.platform=reservation_email_messages.platform AND r.external_reservation_id=reservation_email_messages.external_reservation_id))) RETURNING id",[Number(req.params.id)]);
   if (!result.rows[0]) return res.status(404).json({error:"Review item not found"});
   res.json({ok:true});
 });
@@ -244,7 +275,7 @@ router.post("/integrations/gmail/review/:id/ignore", async (req,res) => {
 
 router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
   try {
-    const result = await pool.query("SELECT * FROM reservation_email_messages WHERE id=$1 AND provider_message_id LIKE 'gmail:%' AND status='review'",[Number(req.params.id)]);
+    const result = await pool.query("SELECT * FROM reservation_email_messages WHERE id=$1 AND provider_message_id LIKE 'gmail:%' AND (status='review' OR (status='processed' AND external_reservation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.platform=reservation_email_messages.platform AND r.external_reservation_id=reservation_email_messages.external_reservation_id)))",[Number(req.params.id)]);
     const item = result.rows[0];
     if (!item) return res.status(404).json({error:"Correo pendiente no encontrado"});
     const p = {...(item.parsed_payload || {}), ...req.body};
@@ -288,6 +319,7 @@ router.post("/integrations/gmail/manual/preview", async (req,res) => {
       const prefixedId = "gmail:" + message.id;
       const exists = parsed.externalReservationId ? await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2",[parsed.platform,parsed.externalReservationId]) : {rows:[]};
       const duplicate = exists.rows.length > 0 && parsed.eventType === "new";
+      if (!duplicate && parsed.status === "review") await persistGmailReview(message,parsed,parsed.reason);
       rows.push({ ...parsed, messageId: message.id, status: duplicate ? "duplicate" : parsed.status });
     }
     res.json({total:rows.length,newCount:rows.filter(x=>x.status==="ready").length,duplicates:rows.filter(x=>x.status==="duplicate").length,review:rows.filter(x=>x.status==="review").length,items:rows});
@@ -315,7 +347,13 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
       let linkedRequestId: number | null = null;
       const receivedAt = new Date(Number(message.internalDate || Date.now())).toISOString();
       const saved = await pool.query("SELECT id,status FROM reservation_email_messages WHERE provider_message_id=$1",[prefixedId]);
-      if (saved.rows[0]?.status === "processed") { outcomes.push({messageId:message.id,status:"duplicate"}); continue; }
+      if (saved.rows[0]?.status === "processed") {
+        const importedReservation = payload.externalReservationId
+          ? await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[payload.platform,payload.externalReservationId])
+          : { rows: [] };
+        if (importedReservation.rows[0]) { outcomes.push({messageId:message.id,status:"duplicate"}); continue; }
+        // Recover an orphaned email record if a previous run marked it processed without creating its reservation.
+      }
 
       if (payload.bookingRequest && payload.checkIn) {
         const confirmed = await pool.query(
@@ -364,7 +402,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
               bookingRequest: false,
               eventType: "new",
             };
-            const complete = Boolean(merged.guestName && merged.checkIn && merged.checkOut && merged.guestPaidAmount !== null);
+            const complete = Boolean(merged.guestName && merged.checkIn && merged.checkOut && merged.guestPaidAmount != null && Number.isFinite(Number(merged.guestPaidAmount)));
             if (complete) {
               linkedRequestId = Number(confirmation.id);
               payload = {...merged,status:"ready",reason:null};
@@ -393,7 +431,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
       }
 
       if (payload.platform === "booking" && payload.externalReservationId && payload.checkIn &&
-          (!payload.guestName || !payload.checkOut || payload.guestPaidAmount === null)) {
+          (!payload.guestName || !payload.checkOut || payload.guestPaidAmount == null || !Number.isFinite(Number(payload.guestPaidAmount)))) {
         const requests = await pool.query(
           "SELECT id,parsed_payload FROM reservation_email_messages WHERE platform='booking' AND status='review' AND parsed_payload->>'bookingRequest'='true' AND parsed_payload->>'checkIn'=$1 AND received_at BETWEEN ($2::timestamptz - interval '7 days') AND ($2::timestamptz + interval '7 days') ORDER BY received_at DESC LIMIT 20",
           [payload.checkIn,receivedAt]
@@ -407,7 +445,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
           const request = compatible[0].parsed_payload || {};
           linkedRequestId = Number(compatible[0].id);
           payload = {...payload,guestName:payload.guestName||request.guestName,checkIn:payload.checkIn||request.checkIn,checkOut:payload.checkOut||request.checkOut,guestPaidAmount:payload.guestPaidAmount??request.guestPaidAmount,guestsCount:request.guestsCount??payload.guestsCount,childrenCount:request.childrenCount??payload.childrenCount??0,babiesCount:request.babiesCount??payload.babiesCount??0};
-          const complete = Boolean(payload.guestName && payload.checkIn && payload.checkOut && payload.guestPaidAmount !== null);
+          const complete = Boolean(payload.guestName && payload.checkIn && payload.checkOut && payload.guestPaidAmount != null && Number.isFinite(Number(payload.guestPaidAmount)));
           payload.status = complete ? "ready" : "review";
           payload.reason = complete ? null : "La confirmación se ha vinculado a una solicitud, pero aún faltan datos verificables.";
         } else if (compatible.length > 1) {
