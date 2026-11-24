@@ -105,17 +105,36 @@ function parseGmailMessage(message: any) {
     ? body.match(/(?:traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*(.+?)(?=\s+(?:tel[eé]fono|phone|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\b|$)/i)
     : null;
   const bookingNameMatch = platform === "booking"
-    ? body.match(/(?:guest name|name of guest|booker name|lead guest|primary guest)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})(?=\s+(?:message from the guest|request details|check-in|check-out|booking details|reservation details|phone|email)\b|$)/i)
+    ? body.match(/(?:guest(?:'s)?(?:\s+full)?\s+name|name\s+of\s+guest|booker(?:\s+name)?|lead guest|primary guest|main guest|customer name|(?<!from )(?<!from the )guest)\s*[:：|]\s*([A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*(?:\s+[A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*){0,5})(?=\s+(?:message(?:\s+from)?|request|check[- ]?in|check[- ]?out|arrival|departure|number of guests|guests|adults?|children|rooms?|total|booking|reservation|phone|email|country|address|property)\b|[|;]|$)/iu
     : null;
   const nameMatch = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i)
     || vrboSubjectName
     || vrboNameMatch
     || bookingNameMatch
-    || body.match(/(?:guest name|name of guest|customer name|booker name|booked by|traveller name|traveler name|nombre del viajero|nombre del hu[eé]sped)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i);
+    || body.match(/(?:guest name|name of guest|customer name|booker name|booked by|traveller name|traveler name|nombre del viajero|nombre del huésped)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i);
   if (nameMatch) guestName = nameMatch[1].trim().replace(/\s+/g, " ");
 
   const monthMap: Record<string, number> = {jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
+  type ParsedDate = { day: number; month: number; explicitYear: number | null };
+  const monthNames = Object.keys(monthMap).join("|");
+  const parseDateToken = (value: string): ParsedDate | null => {
+    const text = value.slice(0, 180);
+    let match = text.match(/\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b/);
+    if (match) return { day: Number(match[3]), month: Number(match[2]), explicitYear: Number(match[1]) };
+    match = text.match(/\b(\d{1,2})[/.](\d{1,2})[/.](20\d{2})\b/);
+    if (match) return { day: Number(match[1]), month: Number(match[2]), explicitYear: Number(match[3]) };
+    const weekday = "(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[,\\s]+)?";
+    const dayFirst = new RegExp("\\b" + weekday + "(\\d{1,2})\\s+(" + monthNames + ")(?:,?\\s+(20\\d{2}))?\\b", "i").exec(text);
+    if (dayFirst) return { day: Number(dayFirst[1]), month: monthMap[dayFirst[2].toLowerCase()], explicitYear: dayFirst[3] ? Number(dayFirst[3]) : null };
+    const monthFirst = new RegExp("\\b" + weekday + "(" + monthNames + ")\\s+(\\d{1,2})(?:,?\\s+(20\\d{2}))?\\b", "i").exec(text);
+    if (monthFirst) return { day: Number(monthFirst[2]), month: monthMap[monthFirst[1].toLowerCase()], explicitYear: monthFirst[3] ? Number(monthFirst[3]) : null };
+    return null;
+  };
+  const validIsoDate = (day: number, month: number, year: number) => {
+    const value = new Date(Date.UTC(year, month - 1, day));
+    return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day;
+  };
   let checkIn: string | null = null, checkOut: string | null = null;
   const internalTimestamp = Number(message.internalDate);
   const headerTimestamp = Date.parse(receivedAt);
@@ -123,49 +142,32 @@ function parseGmailMessage(message: any) {
     ? internalTimestamp
     : Number.isFinite(headerTimestamp) ? headerTimestamp : Date.now());
   const receivedYear = received.getUTCFullYear();
-  const datePattern = /(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[,\s]+)?(\d{1,2})\s+([A-Za-záéíóú]+)(?:\s+(20\d{2}))?/i;
-  const dateAfterLabel = (label: "check[- ]?in" | "check[- ]?out") => {
-    const labelMatch = new RegExp("\\b" + label + "\\b\\s*[:：]?", "i").exec(body);
+  const dateAfterLabel = (label: RegExp) => {
+    const labelMatch = label.exec(body);
     if (!labelMatch) return null;
-    const afterLabel = body.slice(labelMatch.index + labelMatch[0].length, labelMatch.index + labelMatch[0].length + 180);
-    const match = datePattern.exec(afterLabel);
-    if (!match) return null;
-    const month = monthMap[match[2].toLowerCase()];
-    if (!month) return null;
-    return { day: Number(match[1]), month, explicitYear: match[3] ? Number(match[3]) : null };
+    return parseDateToken(body.slice(labelMatch.index + labelMatch[0].length, labelMatch.index + labelMatch[0].length + 180));
   };
-  const formatDate = (value: {day:number;month:number;year:number}) =>
-    `${value.year}-${String(value.month).padStart(2,"0")}-${String(value.day).padStart(2,"0")}`;
-  const inDate = dateAfterLabel("check[- ]?in");
-  const outDate = dateAfterLabel("check[- ]?out");
-  if (inDate) {
-    let year = inDate.explicitYear ?? receivedYear;
-    if (!inDate.explicitYear && Date.UTC(year,inDate.month-1,inDate.day) < Date.UTC(receivedYear,received.getUTCMonth(),received.getUTCDate()) - 45*86400000) year++;
-    checkIn = formatDate({...inDate,year});
+  const inDate = dateAfterLabel(/\b(?:check[\s-]?in|arrival(?:\s+date)?)\b\s*(?:date)?\s*[:：-]?/i)
+    || (platform === "airbnb" ? parseDateToken(subject.match(/\barrives?\s+(.+)$/i)?.[1] || "") : null)
+    || (platform === "booking" ? parseDateToken(subject) : null);
+  const outDate = dateAfterLabel(/\b(?:check[\s-]?out|departure(?:\s+date)?)\b\s*(?:date)?\s*[:：-]?/i);
+  const formatDate = (value: ParsedDate, year: number) => {
+    if (!validIsoDate(value.day, value.month, year)) return null;
+    return year + "-" + String(value.month).padStart(2,"0") + "-" + String(value.day).padStart(2,"0");
+  };
+  let checkInYear = inDate?.explicitYear ?? receivedYear;
+  if (inDate && !inDate.explicitYear &&
+      Date.UTC(checkInYear,inDate.month-1,inDate.day) < Date.UTC(receivedYear,received.getUTCMonth(),received.getUTCDate()) - 45*86400000) {
+    checkInYear++;
   }
+  if (inDate) checkIn = formatDate(inDate,checkInYear);
   if (outDate) {
-    let year = outDate.explicitYear ?? (inDate ? Number(checkIn!.slice(0,4)) : receivedYear);
+    let checkOutYear = outDate.explicitYear ?? checkInYear;
     if (!outDate.explicitYear && inDate &&
-      Date.UTC(year,outDate.month-1,outDate.day) < Date.UTC(Number(checkIn!.slice(0,4)),inDate.month-1,inDate.day)) year++;
-    checkOut = formatDate({...outDate,year});
-  }
-  if (platform === "vrbo" && (!checkIn || !checkOut)) {
-    const range = body.match(/(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene(?:ro)?|febrero|marzo|abr(?:il)?|mayo|junio|julio|ago(?:sto)?|septiembre|octubre|noviembre|dic(?:iembre)?)\s*[-–]\s*(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|ene(?:ro)?|febrero|marzo|abr(?:il)?|mayo|junio|julio|ago(?:sto)?|septiembre|octubre|noviembre|dic(?:iembre)?)\s+(20\d{2})/i);
-    if (range) {
-      const year = Number(range[5]), month1 = monthMap[range[2].toLowerCase()], month2 = monthMap[range[4].toLowerCase()];
-      if (month1 && month2) {
-        checkIn = `${year}-${String(month1).padStart(2,"0")}-${String(Number(range[1])).padStart(2,"0")}`;
-        const outYear = month2 < month1 ? year + 1 : year;
-        checkOut = `${outYear}-${String(month2).padStart(2,"0")}-${String(Number(range[3])).padStart(2,"0")}`;
-      }
+        Date.UTC(checkOutYear,outDate.month-1,outDate.day) < Date.UTC(checkInYear,inDate.month-1,inDate.day)) {
+      checkOutYear++;
     }
-  }
-  if (platform === "booking" && !checkIn) {
-    const subjectDate = subject.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?[,]?\s*(\d{1,2})\s+([A-Za-z]+)\s+(20\d{2})/i);
-    if (subjectDate) {
-      const month = monthMap[subjectDate[2].toLowerCase()];
-      if (month) checkIn = `${subjectDate[3]}-${String(month).padStart(2,"0")}-${String(Number(subjectDate[1])).padStart(2,"0")}`;
-    }
+    checkOut = formatDate(outDate,checkOutYear);
   }
   let paidMatch: RegExpMatchArray | null = null;
   if (platform === "airbnb") {
