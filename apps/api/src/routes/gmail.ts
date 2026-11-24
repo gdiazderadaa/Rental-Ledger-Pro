@@ -139,6 +139,40 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     const item = result.rows[0];
     if (!item) return res.status(404).json({error:"Correo pendiente no encontrado"});
     const p = {...(item.parsed_payload || {}), ...req.body};
+    const eventType = item.event_type || p.eventType;
+    const externalReservationId = String(p.externalReservationId || item.external_reservation_id || "").trim();
+    const receivedAt = new Date(item.received_at).toISOString();
+
+    // Cancellation review is intentionally platform-agnostic: the stable key is
+    // (platform, external reservation ID), whether the source is Airbnb, Booking or Vrbo.
+    if (eventType === "cancelled") {
+      if (!item.platform || !externalReservationId) {
+        return res.status(400).json({error:"La cancelación no contiene plataforma e identificador de reserva."});
+      }
+      const existing = await pool.query(
+        "SELECT id,status FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",
+        [item.platform, externalReservationId]
+      );
+      if (!existing.rows[0]) {
+        return res.status(409).json({error:"No existe una reserva vinculada con ese identificador. La cancelación sigue pendiente de revisión."});
+      }
+      const reservationId = Number(existing.rows[0].id);
+      const wasAlreadyCancelled = existing.rows[0].status === "cancelled";
+      await pool.query(
+        "UPDATE reservations SET status='cancelled',gross_amount=0,platform_fee=0,net_amount=0,booking_gross_amount=0,guest_paid_amount=0,cleaning_cost=0,last_synced_at=$1,sync_source='gmail' WHERE id=$2",
+        [receivedAt,reservationId]
+      );
+      const processedPayload = {...p, platform:item.platform, externalReservationId, eventType:"cancelled", status:"processed", reason:null};
+      await pool.query(
+        "UPDATE reservation_email_messages SET status='processed',external_reservation_id=$1,event_type='cancelled',parsed_payload=$2::jsonb,error=NULL,processed_at=now() WHERE id=$3",
+        [externalReservationId,JSON.stringify(processedPayload),item.id]
+      );
+      if (!wasAlreadyCancelled && process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true") {
+        await enqueueReservationNotification(reservationId, "cancelled");
+      }
+      return res.json({ok:true,status:wasAlreadyCancelled?"already_cancelled":"cancelled",reservationId});
+    }
+
     const guestName = String(p.guestName || "").trim();
     const checkIn = String(p.checkIn || ""), checkOut = String(p.checkOut || "");
     const paid = p.guestPaidAmount === "" || p.guestPaidAmount == null ? NaN : Number(p.guestPaidAmount), guests = Number(p.guestsCount || 1);
