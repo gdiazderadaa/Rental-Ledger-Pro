@@ -343,7 +343,6 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
         const financials = await calculateReservationAmounts(payload.platform,bookingDate,payload.checkIn,payload.checkOut,nights,amount,gross);
         const cleaning = await getCleaningCostFromDB(nights,payload.checkOut);
         const accounting = accountingDateForReservation(payload.platform,payload.checkIn,payload.checkOut);
-        const bookingDate = receivedAt.slice(0,10);
         if (existing.rows[0]) {
           reservationId = Number(existing.rows[0].id);
           await pool.query("UPDATE reservations SET status=CASE WHEN status='cancelled' THEN status ELSE 'active' END,guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,children_count=$9,babies_count=$10,cleaning_cost=$11,year=$12,month=$13,last_synced_at=$14,sync_source='gmail' WHERE id=$15",
