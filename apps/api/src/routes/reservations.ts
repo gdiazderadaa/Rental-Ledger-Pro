@@ -120,18 +120,24 @@ function getReservationTaxesAmount(
     .reduce((total, tax) => total + tax.amount, 0);
 }
 
-function getReservationTaxesBreakdown(
-  reservation: typeof reservationsTable.$inferSelect,
+function calculateReservationTaxes(
+  platform: string,
+  bookingDate: string,
+  checkIn: string,
+  checkOut: string,
+  nights: number,
+  guestPaidAmount: number | null | undefined,
+  grossAmount: number,
   taxConfigs: (typeof taxConfigTable.$inferSelect)[],
 ) {
-  if (!["booking", "airbnb", "vrbo"].includes(reservation.platform)) return [];
+  if (!["booking", "airbnb", "vrbo"].includes(platform)) return [];
 
-  const date = accountingDateForReservation(reservation.platform, reservation.checkIn, reservation.checkOut)
+  const date = accountingDateForReservation(platform, checkIn, checkOut)
     .toISOString()
     .slice(0, 10);
-  const base = Number(reservation.guestPaidAmount ?? reservation.grossAmount);
+  const base = Number(guestPaidAmount ?? grossAmount);
   const irnr = getApplicableTax(taxConfigs, "irnr", date);
-  const outputVat = reservation.bookingDate >= OUTPUT_VAT_BOOKING_DATE && reservation.nights <= 30
+  const outputVat = bookingDate >= OUTPUT_VAT_BOOKING_DATE && nights <= 30
     ? getApplicableTax(taxConfigs, "output_vat", date)
     : undefined;
   const irnrRate = irnr ? Number(irnr.percentage) / 100 : 0.24;
@@ -147,6 +153,27 @@ function getReservationTaxesBreakdown(
       ? [{ id: outputVat.id, taxType: "output_vat" as const, concept: outputVat.concept, amount: outputVatAmount }]
       : []),
   ];
+}
+
+function getReservationTaxesBreakdown(
+  reservation: typeof reservationsTable.$inferSelect,
+  taxConfigs: (typeof taxConfigTable.$inferSelect)[],
+) {
+  return calculateReservationTaxes(
+    reservation.platform,
+    reservation.bookingDate,
+    reservation.checkIn,
+    reservation.checkOut,
+    reservation.nights,
+    reservation.guestPaidAmount,
+    Number(reservation.grossAmount),
+    taxConfigs,
+  );
+}
+
+function calculateNetAmount(grossAmount: number, taxes: { amount: number }[]) {
+  const totalTaxes = taxes.reduce((total, tax) => total + tax.amount, 0);
+  return Math.round((grossAmount - totalTaxes) * 100) / 100;
 }
 
 const defaultPlatformCommissions = {
@@ -244,8 +271,14 @@ router.post("/reservations", async (req, res) => {
   const grossAmount = data.guestPaidAmount !== undefined
     ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
     : data.grossAmount;
-  const platformFee = (data.platform === "private" || data.platform === "own") ? 0 : data.platformFee;
-  const netAmount = grossAmount - platformFee;
+  const bookingDate = data.bookingDate ?? new Date().toISOString().slice(0, 10);
+  const taxConfigs = await db.select().from(taxConfigTable);
+  const reservationTaxes = calculateReservationTaxes(
+    data.platform, bookingDate, data.checkIn, data.checkOut, nights,
+    data.guestPaidAmount, grossAmount, taxConfigs,
+  );
+  const platformFee = reservationTaxes.find((tax) => tax.taxType === "irnr")?.amount ?? 0;
+  const netAmount = calculateNetAmount(grossAmount, reservationTaxes);
   const guestsCount = data.guestsCount ?? 1;
   const childrenCount = data.childrenCount ?? 0;
   const babiesCount = data.babiesCount ?? 0;
@@ -260,7 +293,7 @@ router.post("/reservations", async (req, res) => {
     platform: data.platform,
     status: "active",
     guestName: data.guestName,
-    bookingDate: data.bookingDate ?? new Date().toISOString().slice(0, 10),
+    bookingDate,
     checkIn: data.checkIn,
     checkOut: data.checkOut,
     nights,
@@ -285,7 +318,6 @@ router.post("/reservations", async (req, res) => {
   await autoCreateCleaning(row.id, row.checkOut, row.nights);
   await enqueueReservationNotification(row.id, "new");
 
-  const taxConfigs = await db.select().from(taxConfigTable);
   res.status(201).json(mapReservation(row, taxConfigs));
 });
 
@@ -310,8 +342,14 @@ router.put("/reservations/:id", async (req, res) => {
   const grossAmount = cancelled ? 0 : data.guestPaidAmount !== undefined
     ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
     : data.grossAmount;
-  const platformFee = cancelled || data.platform === "private" || data.platform === "own" ? 0 : data.platformFee;
-  const netAmount = grossAmount - platformFee;
+  const bookingDate = data.bookingDate ?? existing.bookingDate;
+  const taxConfigs = await db.select().from(taxConfigTable);
+  const reservationTaxes = cancelled ? [] : calculateReservationTaxes(
+    data.platform, bookingDate, data.checkIn, data.checkOut, nights,
+    data.guestPaidAmount, grossAmount, taxConfigs,
+  );
+  const platformFee = reservationTaxes.find((tax) => tax.taxType === "irnr")?.amount ?? 0;
+  const netAmount = calculateNetAmount(grossAmount, reservationTaxes);
   const guestsCount = data.guestsCount ?? existing.guestsCount ?? 1;
   const childrenCount = data.childrenCount ?? existing.childrenCount ?? 0;
   const babiesCount = data.babiesCount ?? existing.babiesCount ?? 0;
@@ -326,7 +364,7 @@ router.put("/reservations/:id", async (req, res) => {
     platform: data.platform,
     status,
     guestName: data.guestName,
-    bookingDate: data.bookingDate ?? existing.bookingDate,
+    bookingDate,
     checkIn: data.checkIn,
     checkOut: data.checkOut,
     nights,
@@ -356,7 +394,6 @@ router.put("/reservations/:id", async (req, res) => {
   if (row.status === "active") await autoCreateCleaning(row.id, row.checkOut, row.nights);
   await enqueueReservationNotification(row.id, row.status === "cancelled" ? "cancelled" : "modified");
 
-  const taxConfigs = await db.select().from(taxConfigTable);
   res.json(mapReservation(row, taxConfigs));
 });
 
