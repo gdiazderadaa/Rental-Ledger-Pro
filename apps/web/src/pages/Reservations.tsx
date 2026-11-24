@@ -381,7 +381,7 @@ function ReservationsTable({
                 </TableCell>
                 <TableCell className="text-right text-muted-foreground">{formatCurrency(displayedGrossAmount(r))}</TableCell>
                 <TableCell className="text-right text-destructive text-sm">
-                  {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
+                  {(r.irnrAmount ?? r.platformFee) > 0 ? `-${formatCurrency(r.irnrAmount ?? r.platformFee)}` : <span className="text-muted-foreground">—</span>}
                 </TableCell>
                 <TableCell className="text-right text-destructive text-sm">
                   {r.taxesAmount ? `-${formatCurrency(r.taxesAmount)}` : <span className="text-muted-foreground">—</span>}
@@ -1331,7 +1331,7 @@ export default function Reservations() {
     const totalNet = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
       gross: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
-      irnr: financial.reduce((s, r) => s + r.platformFee, 0),
+      irnr: financial.reduce((s, r) => s + (r.irnrAmount ?? r.platformFee), 0),
       taxes: financial.reduce((s, r) => s + (r.taxesAmount ?? 0), 0),
       net: totalNet,
       cleaning: totalCleaning,

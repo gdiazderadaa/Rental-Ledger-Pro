@@ -15,6 +15,7 @@ export interface Reservation {
   bookingGrossAmount?: number;
   guestPaidAmount?: number;
   taxesAmount?: number;
+  irnrAmount?: number;
   platformFee: number;
   netAmount: number;
   cleaningCost: number;

@@ -98,11 +98,17 @@ function parseGmailMessage(message: any) {
   const externalReservationId = idMatch ? (idMatch[1] || idMatch[0]) : null;
 
   let guestName: string | null = null;
-  const nameMatch = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
+  const vrboNameMatch = platform === "vrbo"
+    ? body.match(/(?:traveller name|traveler name|nombre del viajero)\\s*[:：|]?\\s*(.+?)(?=\\s+(?:tel[eé]fono(?:\\s+del)?(?:\\s+viajero)?|phone(?:\\s+number)?|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\\b|$)/i)
+    : null;
+  const nameMatch = subject.match(/reservation confirmed\\s*[-–]\\s*(.+?)\\s+arrives\\s+\\d{1,2}\\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i)
-    || body.match(/(?:guest name|traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i)
-    || subject.match(/(?:instant booking|reserva inmediata)\s+(?:de\s+)?(.+?)\s*:/i);
-  if (nameMatch) guestName = nameMatch[1].trim();
+    || vrboNameMatch
+    || body.match(/(?:guest name|traveller name|traveler name|nombre del viajero)\\s*[:：|]?\\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i)
+    || subject.match(/(?:instant booking|reserva inmediata)\\s+(?:de\\s+)?(.+?)\\s*:/i);
+  if (nameMatch) guestName = nameMatch[1].trim().replace(/\\s+/g, " ");
+
+  const monthMap:
 
   const monthMap: Record<string, number> = {jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
   let checkIn: string | null = null, checkOut: string | null = null;
@@ -126,16 +132,35 @@ function parseGmailMessage(message: any) {
       if(m1&&m2){checkIn=`${y}-${String(m1).padStart(2,"0")}-${String(Number(range[1])).padStart(2,"0")}`;checkOut=`${y}-${String(m2).padStart(2,"0")}-${String(Number(range[3])).padStart(2,"0")}`;}
     }
   }
+  if (platform === "booking" && !checkIn) {
+    const subjectDate = subject.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?[,]?\\s*(\\d{1,2})\\s+([A-Za-z]+)\\s+(20\\d{2})/i);
+    if (subjectDate) {
+      const month = monthMap[subjectDate[2].toLowerCase()];
+      if (month) checkIn = `${subjectDate[3]}-${String(month).padStart(2,"0")}-${String(Number(subjectDate[1])).padStart(2,"0")}`;
+    }
+  }
   const paidMatch = body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?(?:€|EUR\s*)\s*([0-9][0-9.,]*)/i)
     || body.match(/(?:total del pago del viajero|guest paid|total amount paid by guest|total price paid by guest|guest paid total)[\s\S]{0,160}?([0-9][0-9.,]*)\s*€/i);
   const guestPaidAmount = paidMatch ? parseMoney(paidMatch[1]) : null;
-  const guestCountMatch = body.match(/(?:Guests|Guest count|Number of guests|huéspedes)\s*[:：]?\s*(\d{1,2})/i);
-  const guestsCount = guestCountMatch ? Number(guestCountMatch[1]) : 1;
+  const adultCountMatch = body.match(/(\\d{1,2})\\s*(?:adultos?|adults?)\\b/i);
+  const childCountMatch = body.match(/(\\d{1,2})\\s*(?:menores?|niños?|children?|kids?)\\b/i);
+  const babyCountMatch = body.match(/(\\d{1,2})\\s*(?:beb[eé]s?|infants?)\\b/i);
+  const guestCountMatch = body.match(/(?:Guests|Guest count|Number of guests|huéspedes|n[uú]mero de viajeros)\\s*[:：]?\\s*(\\d{1,2})/i);
+  const childrenCount = childCountMatch ? Number(childCountMatch[1]) : 0;
+  const babiesCount = babyCountMatch ? Number(babyCountMatch[1]) : 0;
+  const guestsCount = adultCountMatch
+    ? Number(adultCountMatch[1]) + childrenCount + babiesCount
+    : guestCountMatch ? Number(guestCountMatch[1]) : Math.max(1, childrenCount + babiesCount);
+  const propertyIdMatch = full.match(/property\\s*ID\\s*[:#]?\\s*([A-Z0-9_-]+)/i);
+  const unitIdMatch = full.match(/unit\\s*(?:ID)?\\s*[:#]?\\s*([A-Z0-9_-]+)/i);
+  const propertyId = propertyIdMatch?.[1] || null;
+  const unitId = unitIdMatch?.[1] || null;
   const complete = Boolean(externalReservationId) && (cancelled || Boolean(guestName && checkIn && checkOut && guestPaidAmount !== null));
   const reason = bookingRequest ? "Solicitud pendiente de aceptación; no se importa como reserva."
     : complete ? null : "Faltan datos verificables de la reserva; completa los campos antes de importarla.";
   return { messageId: message.id, subject, sender, receivedAt: new Date(Number(message.internalDate || Date.now())).toISOString(),
     platform, eventType, externalReservationId, guestName, checkIn, checkOut, guestPaidAmount, guestsCount,
+    childrenCount, babiesCount, bookingRequest, propertyId, unitId,
     status: bookingRequest ? "review" : complete ? "ready" : "review", reason };
 }
 
@@ -163,6 +188,16 @@ async function listGmailMessages(from: string, to: string, platform?: string) {
   return messages;
 }
 
+async function persistGmailReview(message: any, payload: any, reason?: string) {
+  const receivedAt = new Date(Number(message.internalDate || Date.now())).toISOString();
+  const finalReason = reason || payload.reason || "Datos incompletos; requiere revisión manual.";
+  const finalPayload = { ...payload, status: "review", reason: finalReason };
+  await pool.query(
+    "INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET platform=EXCLUDED.platform,external_reservation_id=EXCLUDED.external_reservation_id,event_type=EXCLUDED.event_type,received_at=EXCLUDED.received_at,subject=EXCLUDED.subject,sender=EXCLUDED.sender,status='review',parsed_payload=EXCLUDED.parsed_payload,error=EXCLUDED.error,processed_at=now() WHERE reservation_email_messages.status <> 'processed'",
+    ["gmail:" + message.id, header(message,"Message-ID"), payload.platform, payload.externalReservationId, payload.eventType, receivedAt, payload.subject, payload.sender, JSON.stringify(finalPayload), finalReason]
+  );
+  return finalPayload;
+}
 
 router.get("/integrations/gmail/connect", async (_req,res) => {
   const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -218,9 +253,11 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     const guestName = String(p.guestName || "").trim();
     const checkIn = String(p.checkIn || ""), checkOut = String(p.checkOut || "");
     const paid = Number(p.guestPaidAmount), guests = Number(p.guestsCount || 1);
+    const children = Number(p.childrenCount || 0), babies = Number(p.babiesCount || 0);
     if (!p.externalReservationId || !guestName || !/^20\\d{2}-\\d{2}-\\d{2}$/.test(checkIn) ||
         !/^20\\d{2}-\\d{2}-\\d{2}$/.test(checkOut) || !Number.isFinite(paid) || paid < 0 ||
-        !Number.isInteger(guests) || guests < 1) return res.status(400).json({error:"Completa huésped, fechas, total pagado e identificador de reserva."});
+        !Number.isInteger(guests) || guests < 1 || !Number.isInteger(children) || children < 0 ||
+        !Number.isInteger(babies) || babies < 0 || children + babies > guests) return res.status(400).json({error:"Completa huésped, fechas, total pagado e identificador de reserva."});
     const nights = Math.round((Date.parse(checkOut+"T00:00:00Z")-Date.parse(checkIn+"T00:00:00Z"))/86400000);
     if (nights < 1) return res.status(400).json({error:"Las fechas de estancia no son válidas."});
     const existing = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[item.platform,p.externalReservationId]);
@@ -231,15 +268,15 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     let reservationId:number;
     if (existing.rows[0]) {
       reservationId = Number(existing.rows[0].id);
-      await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,cleaning_cost=$9,year=$10,month=$11,last_synced_at=$12,sync_source='gmail' WHERE id=$13",
-        [guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,guests,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
+      await pool.query("UPDATE reservations SET status=CASE WHEN status='cancelled' THEN status ELSE 'active' END,guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,children_count=$9,babies_count=$10,cleaning_cost=$11,year=$12,month=$13,last_synced_at=$14,sync_source='gmail' WHERE id=$15",
+        [guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,guests,children,babies,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
     } else {
-      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,0,0,false,false,false,$11,$12,$13,$13,'gmail',$14) RETURNING id",
-        [item.platform,guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,cleaning,guests,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,p.externalReservationId,receivedAt]);
+      const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,$11,$12,false,false,false,$13,$14,$15,$15,'gmail',$16) RETURNING id",
+        [item.platform,guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,cleaning,guests,children,babies,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,p.externalReservationId,receivedAt]);
       reservationId=Number(inserted.rows[0].id);
     }
     await autoCreateCleaning(reservationId,checkOut,nights);
-    await pool.query("UPDATE reservation_email_messages SET status='processed',parsed_payload=$1::jsonb,error=NULL,processed_at=now() WHERE id=$2",[JSON.stringify({...p,guestName,checkIn,checkOut,guestPaidAmount:paid,guestsCount:guests}),item.id]);
+    await pool.query("UPDATE reservation_email_messages SET status='processed',parsed_payload=$1::jsonb,error=NULL,processed_at=now() WHERE id=$2",[JSON.stringify({...p,guestName,checkIn,checkOut,guestPaidAmount:paid,guestsCount:guests,childrenCount:children,babiesCount:babies}),item.id]);
     res.json({ok:true,status:existing.rows[0]?"updated":"imported",reservationId});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
@@ -270,25 +307,88 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
     if (selected.length !== ids.length) return res.status(400).json({error:"Algunos correos ya no están disponibles o están fuera del rango."});
     const outcomes = [];
     for (const {message,parsed} of selected) {
+      if (parsed.bookingRequest) await persistGmailReview(message,parsed,parsed.reason);
+    }
+    for (const {message,parsed} of selected) {
       const prefixedId = "gmail:" + message.id;
-      const payload = parsed;
+      let payload: any = { ...parsed };
+      let linkedRequestId: number | null = null;
       const receivedAt = new Date(Number(message.internalDate || Date.now())).toISOString();
       const saved = await pool.query("SELECT id,status FROM reservation_email_messages WHERE provider_message_id=$1",[prefixedId]);
       if (saved.rows[0]?.status === "processed") { outcomes.push({messageId:message.id,status:"duplicate"}); continue; }
+
+      if (payload.bookingRequest && payload.checkIn) {
+        const confirmed = await pool.query(
+          "SELECT id,external_reservation_id FROM reservations WHERE platform='booking' AND status='active' AND external_reservation_id IS NOT NULL AND check_in=$1 AND booking_date BETWEEN ($2::date - interval '7 days') AND ($2::date + interval '7 days') ORDER BY id DESC LIMIT 3",
+          [payload.checkIn,receivedAt.slice(0,10)]
+        );
+        if (confirmed.rows.length === 1 && payload.guestName && payload.checkOut) {
+          const reservationId = Number(confirmed.rows[0].id);
+          const nights = Math.round((Date.parse(payload.checkOut+"T00:00:00Z")-Date.parse(payload.checkIn+"T00:00:00Z"))/86400000);
+          if (nights > 0) {
+            const accounting = accountingDateForReservation("booking",payload.checkIn,payload.checkOut);
+            const cleaning = await getCleaningCostFromDB(nights,payload.checkOut);
+            await pool.query("UPDATE reservations SET guest_name=$1,check_out=$2,nights=$3,guests_count=$4,children_count=$5,babies_count=$6,cleaning_cost=$7,year=$8,month=$9,last_synced_at=$10 WHERE id=$11 AND status='active'",
+              [payload.guestName,payload.checkOut,nights,payload.guestsCount||1,payload.childrenCount||0,payload.babiesCount||0,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
+            await autoCreateCleaning(reservationId,payload.checkOut,nights);
+            const linkedPayload={...payload,externalReservationId:confirmed.rows[0].external_reservation_id,linkedToConfirmation:true,status:"ready",reason:null};
+            await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,'booking',$3,'new',$4,$5,$6,'processed',$7::jsonb,NULL,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',external_reservation_id=EXCLUDED.external_reservation_id,parsed_payload=EXCLUDED.parsed_payload,error=NULL,processed_at=now()",
+              [prefixedId,header(message,"Message-ID"),confirmed.rows[0].external_reservation_id,receivedAt,payload.subject,payload.sender,JSON.stringify(linkedPayload)]);
+            outcomes.push({messageId:message.id,status:"linked",reservationId});
+            continue;
+          }
+        }
+        const reason = confirmed.rows.length > 1 ? "Hay varias confirmaciones posibles para esta solicitud; requiere vinculación manual." : "Solicitud Booking.com pendiente de vincular con una confirmación.";
+        await persistGmailReview(message,payload,reason);
+        outcomes.push({messageId:message.id,status:"review",reason});
+        continue;
+      }
+
+      if (payload.platform === "booking" && payload.externalReservationId && payload.checkIn &&
+          (!payload.guestName || !payload.checkOut || payload.guestPaidAmount === null)) {
+        const requests = await pool.query(
+          "SELECT id,parsed_payload FROM reservation_email_messages WHERE platform='booking' AND status='review' AND parsed_payload->>'bookingRequest'='true' AND parsed_payload->>'checkIn'=$1 AND received_at BETWEEN ($2::timestamptz - interval '7 days') AND ($2::timestamptz + interval '7 days') ORDER BY received_at DESC LIMIT 20",
+          [payload.checkIn,receivedAt]
+        );
+        const compatible = requests.rows.filter((row:any) => {
+          const request = row.parsed_payload || {};
+          return (!payload.propertyId || !request.propertyId || payload.propertyId === request.propertyId) &&
+            (!payload.unitId || !request.unitId || payload.unitId === request.unitId);
+        });
+        if (compatible.length === 1) {
+          const request = compatible[0].parsed_payload || {};
+          linkedRequestId = Number(compatible[0].id);
+          payload = {...payload,guestName:payload.guestName||request.guestName,checkIn:payload.checkIn||request.checkIn,checkOut:payload.checkOut||request.checkOut,guestPaidAmount:payload.guestPaidAmount??request.guestPaidAmount,guestsCount:request.guestsCount??payload.guestsCount,childrenCount:request.childrenCount??payload.childrenCount??0,babiesCount:request.babiesCount??payload.babiesCount??0};
+          const complete = Boolean(payload.guestName && payload.checkIn && payload.checkOut && payload.guestPaidAmount !== null);
+          payload.status = complete ? "ready" : "review";
+          payload.reason = complete ? null : "La confirmación se ha vinculado a una solicitud, pero aún faltan datos verificables.";
+        } else if (compatible.length > 1) {
+          payload.status = "review";
+          payload.reason = "Hay varias solicitudes Booking.com compatibles; vinculación manual necesaria.";
+        }
+      }
+
       if (payload.status !== "ready" || !payload.externalReservationId) {
-        await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'review',$9::jsonb,$10,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='review',parsed_payload=EXCLUDED.parsed_payload,error=EXCLUDED.error",
-          [prefixedId,header(message,"Message-ID"),payload.platform,payload.externalReservationId,payload.eventType,receivedAt,payload.subject,payload.sender,JSON.stringify(payload),payload.reason]);
+        await persistGmailReview(message,payload,payload.reason);
         outcomes.push({messageId:message.id,status:"review",reason:payload.reason}); continue;
       }
-      const existing = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[payload.platform,payload.externalReservationId]);
+      const existing = await pool.query("SELECT id,status FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[payload.platform,payload.externalReservationId]);
       let reservationId: number;
       if (payload.eventType === "cancelled") {
-        if (!existing.rows[0]) { outcomes.push({messageId:message.id,status:"review",reason:"No existe reserva para cancelar"}); continue; }
+        if (!existing.rows[0]) {
+          const reason = "No existe reserva para cancelar";
+          await persistGmailReview(message,payload,reason);
+          outcomes.push({messageId:message.id,status:"review",reason}); continue;
+        }
         reservationId = Number(existing.rows[0].id);
         await pool.query("UPDATE reservations SET status='cancelled',gross_amount=0,platform_fee=0,net_amount=0,booking_gross_amount=0,guest_paid_amount=0,cleaning_cost=0,last_synced_at=$1,sync_source='gmail' WHERE id=$2",[receivedAt,reservationId]);
       } else {
         const nights = Math.round((Date.parse(payload.checkOut+"T00:00:00Z")-Date.parse(payload.checkIn+"T00:00:00Z"))/86400000);
-        if (nights < 1) { outcomes.push({messageId:message.id,status:"review",reason:"Fechas de estancia no válidas"}); continue; }
+        if (nights < 1) {
+          const reason = "Fechas de estancia no válidas";
+          await persistGmailReview(message,payload,reason);
+          outcomes.push({messageId:message.id,status:"review",reason}); continue;
+        }
         const amount = Number(payload.guestPaidAmount);
         const gross = await calculateReceivedAmount(payload.platform,amount);
         const cleaning = await getCleaningCostFromDB(nights,payload.checkOut);
@@ -296,17 +396,21 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
         const bookingDate = receivedAt.slice(0,10);
         if (existing.rows[0]) {
           reservationId = Number(existing.rows[0].id);
-          await pool.query("UPDATE reservations SET status='active',guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,cleaning_cost=$9,year=$10,month=$11,last_synced_at=$12,sync_source='gmail' WHERE id=$13",
-            [payload.guestName,bookingDate,payload.checkIn,payload.checkOut,nights,gross,amount,payload.guestsCount||1,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
+          await pool.query("UPDATE reservations SET status=CASE WHEN status='cancelled' THEN status ELSE 'active' END,guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,booking_gross_amount=NULL,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,children_count=$9,babies_count=$10,cleaning_cost=$11,year=$12,month=$13,last_synced_at=$14,sync_source='gmail' WHERE id=$15",
+            [payload.guestName,bookingDate,payload.checkIn,payload.checkOut,nights,gross,amount,payload.guestsCount||1,payload.childrenCount||0,payload.babiesCount||0,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
         } else {
-          const inserted = await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,0,0,false,false,false,$11,$12,$13,$13,'gmail',$14) RETURNING id",
-            [payload.platform,payload.guestName,bookingDate,payload.checkIn,payload.checkOut,nights,gross,amount,cleaning,payload.guestsCount||1,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,payload.externalReservationId,receivedAt]);
+          const inserted = await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,$11,$12,false,false,false,$13,$14,$15,$15,'gmail',$16) RETURNING id",
+            [payload.platform,payload.guestName,bookingDate,payload.checkIn,payload.checkOut,nights,gross,amount,cleaning,payload.guestsCount||1,payload.childrenCount||0,payload.babiesCount||0,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,payload.externalReservationId,receivedAt]);
           reservationId = Number(inserted.rows[0].id);
         }
         await autoCreateCleaning(reservationId,payload.checkOut,nights);
       }
-      await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,NULL,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',parsed_payload=EXCLUDED.parsed_payload,error=NULL,processed_at=now()",
+      await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,NULL,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',external_reservation_id=EXCLUDED.external_reservation_id,parsed_payload=EXCLUDED.parsed_payload,error=NULL,processed_at=now()",
         [prefixedId,header(message,"Message-ID"),payload.platform,payload.externalReservationId,payload.eventType,receivedAt,payload.subject,payload.sender,JSON.stringify(payload)]);
+      if (linkedRequestId) {
+        await pool.query("UPDATE reservation_email_messages SET status='processed',external_reservation_id=$1,parsed_payload=parsed_payload || $2::jsonb,error=NULL,processed_at=now() WHERE id=$3",
+          [payload.externalReservationId,JSON.stringify({linkedExternalReservationId:payload.externalReservationId,linkedToConfirmation:true}),linkedRequestId]);
+      }
       outcomes.push({messageId:message.id,status:existing.rows[0]?"updated":payload.eventType==="cancelled"?"cancelled":"imported",reservationId});
     }
     res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled"].includes(x.status)).length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});

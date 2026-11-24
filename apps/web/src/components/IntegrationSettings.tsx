@@ -51,6 +51,7 @@ export function IntegrationSettings() {
       const r=await authFetch(`${API}/api/integrations/gmail/manual/preview`,{method:"POST",body:JSON.stringify({from,to,platform:platform==="all"?undefined:platform})});
       const d=await r.json();if(!r.ok)throw new Error(d.error || "Error");
       setItems(d.items || []);setMessage(`Analizados: ${d.total}; nuevos posibles: ${d.newCount}; duplicados: ${d.duplicates}; revisión: ${d.review}`);
+      await load();
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
   const importSelected=async()=>{
@@ -61,6 +62,7 @@ export function IntegrationSettings() {
       const d=await r.json();if(!r.ok)throw new Error(d.error || "Error al importar");
       setMessage(`Importadas: ${d.imported}; duplicadas: ${d.duplicates}; revisión: ${d.review}`);
       setItems(current=>current.filter(x=>!selected.includes(x.messageId)));setSelected([]);
+      await load();
     }catch(e){setMessage((e as Error).message);}finally{setBusy(false);}
   };
   const updateReviewField=(id:number,key:string,value:any)=>setReviewItems(current=>current.map(item=>item.id===id?{...item,parsed_payload:{...(item.parsed_payload||{}),[key]:value}}:item));

@@ -45,6 +45,7 @@ function mapReservation(
     bookingGrossAmount: r.bookingGrossAmount !== null && r.bookingGrossAmount !== undefined ? parseFloat(r.bookingGrossAmount) : undefined,
     guestPaidAmount: r.guestPaidAmount !== null && r.guestPaidAmount !== undefined ? parseFloat(r.guestPaidAmount) : undefined,
     taxesAmount: getReservationTaxesAmount(r, taxConfigs),
+    irnrAmount: getReservationTaxesBreakdown(r, taxConfigs).find((tax) => tax.taxType === "irnr")?.amount ?? 0,
     platformFee: parseFloat(r.platformFee),
     netAmount: parseFloat(r.netAmount),
     cleaningCost: parseFloat(r.cleaningCost),
