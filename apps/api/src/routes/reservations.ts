@@ -171,6 +171,22 @@ function getReservationTaxesBreakdown(
   );
 }
 
+export async function calculateReservationAmounts(
+  platform: string,
+  bookingDate: string,
+  checkIn: string,
+  checkOut: string,
+  nights: number,
+  guestPaidAmount: number | null | undefined,
+  grossAmount: number,
+) {
+  const taxConfigs = await db.select().from(taxConfigTable);
+  const taxes = calculateReservationTaxes(platform, bookingDate, checkIn, checkOut, nights, guestPaidAmount, grossAmount, taxConfigs);
+  return {
+    platformFee: taxes.find((tax) => tax.taxType === "irnr")?.amount ?? 0,
+    netAmount: calculateNetAmount(grossAmount, taxes),
+  };
+}
 function calculateNetAmount(grossAmount: number, taxes: { amount: number }[]) {
   const totalTaxes = taxes.reduce((total, tax) => total + tax.amount, 0);
   return Math.round((grossAmount - totalTaxes) * 100) / 100;

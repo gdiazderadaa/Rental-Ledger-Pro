@@ -2,7 +2,7 @@ import { Router } from "express";
 import { createHash, randomBytes } from "node:crypto";
 import { createDecipheriv } from "node:crypto";
 import { pool } from "@workspace/db";
-import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
+import { accountingDateForReservation, calculateReceivedAmount, calculateReservationAmounts, autoCreateCleaning } from "./reservations";
 import { getCleaningCostFromDB } from "../lib/pricing";
 import { parseGmailMessage } from "../lib/gmail-parser.js";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
@@ -151,6 +151,8 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     if (nights < 1) return res.status(400).json({error:"Las fechas de estancia no son válidas."});
     const existing = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[item.platform,p.externalReservationId]);
     const gross = await calculateReceivedAmount(item.platform,paid);
+    const bookingDate = receivedAt.slice(0,10);
+    const financials = await calculateReservationAmounts(item.platform,bookingDate,checkIn,checkOut,nights,paid,gross);
     const cleaning = await getCleaningCostFromDB(nights,checkOut);
     const accounting = accountingDateForReservation(item.platform,checkIn,checkOut);
     const receivedAt = new Date(item.received_at).toISOString();
@@ -163,6 +165,7 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
         [item.platform,guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,cleaning,guests,children,babies,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,p.externalReservationId,receivedAt]);
       reservationId=Number(inserted.rows[0].id);
     }
+    await pool.query("UPDATE reservations SET platform_fee=$1,net_amount=$2 WHERE id=$3",[financials.platformFee,financials.netAmount,reservationId]);
     await autoCreateCleaning(reservationId,checkOut,nights);
     await pool.query("UPDATE reservation_email_messages SET status='processed',parsed_payload=$1::jsonb,error=NULL,processed_at=now() WHERE id=$2",[JSON.stringify({...p,guestName,checkIn,checkOut,guestPaidAmount:paid,guestsCount:guests,childrenCount:children,babiesCount:babies}),item.id]);
     res.json({ok:true,status:existing.rows[0]?"updated":"imported",reservationId});
@@ -336,6 +339,8 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
         }
         const amount = Number(payload.guestPaidAmount);
         const gross = await calculateReceivedAmount(payload.platform,amount);
+        const bookingDate = receivedAt.slice(0,10);
+        const financials = await calculateReservationAmounts(payload.platform,bookingDate,payload.checkIn,payload.checkOut,nights,amount,gross);
         const cleaning = await getCleaningCostFromDB(nights,payload.checkOut);
         const accounting = accountingDateForReservation(payload.platform,payload.checkIn,payload.checkOut);
         const bookingDate = receivedAt.slice(0,10);
@@ -348,6 +353,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
             [payload.platform,payload.guestName,bookingDate,payload.checkIn,payload.checkOut,nights,gross,amount,cleaning,payload.guestsCount||1,payload.childrenCount||0,payload.babiesCount||0,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,payload.externalReservationId,receivedAt]);
           reservationId = Number(inserted.rows[0].id);
         }
+        await pool.query("UPDATE reservations SET platform_fee=$1,net_amount=$2 WHERE id=$3",[financials.platformFee,financials.netAmount,reservationId]);
         await autoCreateCleaning(reservationId,payload.checkOut,nights);
       }
       await pool.query("INSERT INTO reservation_email_messages(provider_message_id,internet_message_id,platform,external_reservation_id,event_type,received_at,subject,sender,status,parsed_payload,error,processed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'processed',$9::jsonb,NULL,now()) ON CONFLICT(provider_message_id) DO UPDATE SET status='processed',external_reservation_id=EXCLUDED.external_reservation_id,parsed_payload=EXCLUDED.parsed_payload,error=NULL,processed_at=now()",
