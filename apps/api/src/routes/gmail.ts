@@ -149,7 +149,7 @@ function parseGmailMessage(message: any) {
   };
   const inDate = dateAfterLabel(/\b(?:check[\s-]?in|arrival(?:\s+date)?)\b\s*(?:date)?\s*[:：-]?/i)
     || (platform === "airbnb" ? parseDateToken(subject.match(/\barrives?\s+(.+)$/i)?.[1] || "") : null)
-    || (platform === "booking" ? parseDateToken(subject) : null);
+    || (platform === "booking" && !bookingRequest ? parseDateToken(subject) : null);
   const outDate = dateAfterLabel(/\b(?:check[\s-]?out|departure(?:\s+date)?)\b\s*(?:date)?\s*[:：-]?/i);
   const formatDate = (value: ParsedDate, year: number) => {
     if (!validIsoDate(value.day, value.month, year)) return null;
