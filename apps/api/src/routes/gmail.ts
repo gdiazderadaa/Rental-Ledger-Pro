@@ -105,7 +105,7 @@ function parseGmailMessage(message: any) {
     ? body.match(/(?:traveller name|traveler name|nombre del viajero)\s*[:：|]?\s*(.+?)(?=\s+(?:tel[eé]fono|phone|email|correo|direcci[oó]n|property|reservation|n[uú]mero)\b|$)/i)
     : null;
   const bookingNameMatch = platform === "booking"
-    ? body.match(/(?:guest(?:'s)?(?:\s+full)?\s+name|name\s+of\s+guest|booker(?:\s+name)?|lead guest|primary guest|main guest|customer name|(?<!from )(?<!from the )guest)\s*[:：|]\s*([A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*(?:\s+[A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*){0,5})(?=\s+(?:message(?:\s+from)?|request|check[- ]?in|check[- ]?out|arrival|departure|number of guests|guests|adults?|children|rooms?|total|booking|reservation|phone|email|country|address|property)\b|[|;]|$)/iu
+    ? body.match(/(?:guest(?:'s)?(?:\s+full)?\s+name|name\s+of\s+guest|booker(?:\s+name)?|lead guest|primary guest|main guest|customer name|(?<!from )(?<!from the )guest)\s*[:：|]\s*([A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*(?:\s+[A-ZÀ-ÖØ-Þ][\p{L}\p{M}'’.-]*){0,5})(?=\s+(?:message(?:\s+from)?|request|check[- ]?in|check[- ]?out|arrival|departure|number of guests|guests|adults?|children|rooms?|total|booking|reservation|phone|email|country|address|property)\b|[|;]|$)/iu)
     : null;
   const nameMatch = subject.match(/reservation confirmed\s*[-–]\s*(.+?)\s+arrives\s+\d{1,2}\s+[A-Za-z]+/i)
     || body.match(/Your reservation with (.+?) has been updated/i)
