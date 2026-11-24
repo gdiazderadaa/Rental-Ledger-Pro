@@ -714,4 +714,7 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
 });
 
 router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
-  try{res.json(await runWhatsAppOutbox());}
+  try{res.json(await runWhatsAppOutbox());}  catch(error){res.status(500).json({error:(error as Error).message});}
+});
+
+export default router;
