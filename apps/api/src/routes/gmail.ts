@@ -112,7 +112,7 @@ function parseGmailMessage(message: any) {
     || vrboSubjectName
     || vrboNameMatch
     || bookingNameMatch
-    || body.match(/(?:guest name|name of guest|customer name|booker name|booked by|traveller name|traveler name|nombre del viajero|nombre del huésped)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i);
+    || (platform !== "booking" ? body.match(/(?:guest name|name of guest|customer name|booker name|booked by|traveller name|traveler name|nombre del viajero|nombre del huésped)\s*[:：|]?\s*([A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+(?:\s+[A-ZÀ-ÿ][A-Za-zÀ-ÿ'’.-]+){1,4})/i) : null);
   if (nameMatch) guestName = nameMatch[1].trim().replace(/\s+/g, " ");
 
   const monthMap: Record<string, number> = {jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
