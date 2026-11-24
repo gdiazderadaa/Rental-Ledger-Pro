@@ -461,7 +461,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
       }
       outcomes.push({messageId:message.id,status:existing.rows[0]?"updated":payload.eventType==="cancelled"?"cancelled":"imported",reservationId});
     }
-    res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled"].includes(x.status)).length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
+    res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled","linked"].includes(x.status)).length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
 
