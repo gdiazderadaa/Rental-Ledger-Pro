@@ -177,8 +177,7 @@ function parseMessage(message: any) {
   }
 
   const payload={platform,externalReservationId:code,eventType,guestName,checkIn,checkOut,guestsCount,childrenCount,babiesCount,guestPaidAmount,bookingRequest,subject};
-  if(bookingRequest) return {status:"review",reason:"Solicitud de Booking.com pendiente de aceptación; no se importa como reserva.",payload};
-  const complete=Boolean(code) && (cancelled || (Boolean(guestName&&checkIn&&checkOut&&guestPaidAmount!==null&&Number.isFinite(guestPaidAmount)&&guestPaidAmount>=0)));
+  if(bookingRequest) return {status:"review",reason:"Solicitud de Booking.com pendiente de aceptación; no se importa como reserva.",payload};  const complete=Boolean(code) && (cancelled || (Boolean(guestName&&checkIn&&checkOut&&guestPaidAmount!==null&&Number.isFinite(guestPaidAmount)&&guestPaidAmount>=0)));
   const reason=complete?null:platform==="booking"&&confirmed
     ?"Confirmación de Booking.com detectada, pero el correo no incluye huésped, salida ni total pagado. Completa esos datos antes de importar."
     :"Faltan datos verificables de la reserva; requiere revisión";
@@ -269,8 +268,8 @@ integrationsPublicRouter.post("/integrations/whatsapp/webhook", async (req,res) 
         const statusAt=Number(status.timestamp);
         await pool.query(`INSERT INTO whatsapp_message_tracking
           (provider_message_id,message_type,recipient_phone,status,last_error,meta_error,last_status_at,events)
-          VALUES($1,'unknown',$2,$3,$4,$5::jsonb,CASE WHEN $6::double precision>0 THEN to_timestamp($6) ELSE now() END,
-            jsonb_build_array(jsonb_build_object('status',$3,'timestamp',$6,'recipient_id',$7,'errors',$5::jsonb)))
+          VALUES($1::text,'unknown',$2::text,$3::text,$4::text,$5::jsonb,CASE WHEN $6::double precision>0 THEN to_timestamp($6::double precision) ELSE now() END,
+            jsonb_build_array(jsonb_build_object('status',$3::text,'timestamp',$6::double precision,'recipient_id',$7::text,'errors',$5::jsonb)))
           ON CONFLICT(provider_message_id) DO UPDATE SET
             recipient_phone=COALESCE(EXCLUDED.recipient_phone,whatsapp_message_tracking.recipient_phone),
             status=EXCLUDED.status,last_error=EXCLUDED.last_error,meta_error=EXCLUDED.meta_error,
@@ -357,8 +356,7 @@ router.post("/integrations/outlook/manual/preview", async (req,res) => {
       const p = item.parsed;
       const status = p.status === "ready" ? "ready" : "review";
       const exists = p.payload?.externalReservationId ? await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2",[p.payload.platform,p.payload.externalReservationId]) : {rows:[]};
-      const duplicate = exists.rows.length > 0 && p.payload?.eventType === "new";
-      const missingCancellationTarget = p.payload?.eventType === "cancelled" && exists.rows.length === 0;
+      const duplicate = exists.rows.length > 0 && p.payload?.eventType === "new";      const missingCancellationTarget = p.payload?.eventType === "cancelled" && exists.rows.length === 0;
       rows.push({messageId:item.message.id,subject:item.message.subject,receivedAt:item.message.receivedDateTime,platform:p.payload?.platform,status:duplicate?"duplicate":missingCancellationTarget?"review":status,reason:missingCancellationTarget?"No existe una reserva vinculada para cancelar.":p.reason,payload:p.payload});
     }
     res.json({total:rows.length,newCount:rows.filter(x=>x.status==="ready").length,duplicates:rows.filter(x=>x.status==="duplicate").length,review:rows.filter(x=>x.status==="review").length,items:rows});
@@ -538,7 +536,6 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
     if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
     const recipient=await pool.query("SELECT id FROM whatsapp_notification_recipients WHERE phone_number=$1 AND enabled=true AND consent_confirmed=true",[phoneNumber]);
     if(!recipient.rows[0]) return res.status(403).json({error:"El destinatario debe estar registrado y haber confirmado el consentimiento."});
-
     const token=process.env.META_WHATSAPP_ACCESS_TOKEN;
     const phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID;
     const version=process.env.META_GRAPH_API_VERSION;
@@ -718,7 +715,3 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
 
 router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
   try{res.json(await runWhatsAppOutbox());}
-  catch(error){res.status(500).json({error:(error as Error).message});}
-});
-
-export default router;
