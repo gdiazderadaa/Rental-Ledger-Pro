@@ -305,7 +305,9 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
     if (selected.length !== ids.length) return res.status(400).json({error:"Algunos correos ya no están disponibles o están fuera del rango."});
     const outcomes = [];
     for (const {message,parsed} of selected) {
-      if (parsed.bookingRequest) await persistGmailReview(message,parsed,parsed.reason);
+      if (parsed.bookingRequest || (parsed.platform === "booking" && parsed.externalReservationId && parsed.status === "review")) {
+        await persistGmailReview(message,parsed,parsed.reason);
+      }
     }
     for (const {message,parsed} of selected) {
       const prefixedId = "gmail:" + message.id;
@@ -336,10 +338,58 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
             continue;
           }
         }
-        const reason = confirmed.rows.length > 1 ? "Hay varias confirmaciones posibles para esta solicitud; requiere vinculación manual." : "Solicitud Booking.com pendiente de vincular con una confirmación.";
-        await persistGmailReview(message,payload,reason);
-        outcomes.push({messageId:message.id,status:"review",reason});
-        continue;
+        if (confirmed.rows.length === 0) {
+          const pending = await pool.query(
+            "SELECT id,external_reservation_id,parsed_payload FROM reservation_email_messages WHERE platform='booking' AND status='review' AND external_reservation_id IS NOT NULL AND parsed_payload->>'bookingRequest' IS DISTINCT FROM 'true' AND parsed_payload->>'checkIn'=$1 AND received_at BETWEEN ($2::timestamptz - interval '7 days') AND ($2::timestamptz + interval '7 days') ORDER BY received_at DESC LIMIT 20",
+            [payload.checkIn,receivedAt]
+          );
+          const compatible = pending.rows.filter((row:any) => {
+            const confirmation = row.parsed_payload || {};
+            return (!payload.propertyId || !confirmation.propertyId || payload.propertyId === confirmation.propertyId) &&
+              (!payload.unitId || !confirmation.unitId || payload.unitId === confirmation.unitId);
+          });
+          if (compatible.length === 1) {
+            const confirmation = compatible[0];
+            const details = confirmation.parsed_payload || {};
+            const merged = {
+              ...details,
+              guestName: payload.guestName || details.guestName,
+              checkIn: payload.checkIn || details.checkIn,
+              checkOut: payload.checkOut || details.checkOut,
+              guestPaidAmount: payload.guestPaidAmount ?? details.guestPaidAmount,
+              guestsCount: payload.guestsCount ?? details.guestsCount,
+              childrenCount: payload.childrenCount ?? details.childrenCount ?? 0,
+              babiesCount: payload.babiesCount ?? details.babiesCount ?? 0,
+              externalReservationId: confirmation.external_reservation_id,
+              bookingRequest: false,
+              eventType: "new",
+            };
+            const complete = Boolean(merged.guestName && merged.checkIn && merged.checkOut && merged.guestPaidAmount !== null);
+            if (complete) {
+              linkedRequestId = Number(confirmation.id);
+              payload = {...merged,status:"ready",reason:null};
+            } else {
+              const reason = "La solicitud y la confirmación se han localizado, pero todavía faltan datos para importar.";
+              await persistGmailReview(message,payload,reason);
+              outcomes.push({messageId:message.id,status:"review",reason});
+              continue;
+            }
+          } else {
+            const reason = compatible.length > 1
+              ? "Hay varias confirmaciones Booking.com compatibles; vinculación manual necesaria."
+              : "Solicitud Booking.com pendiente de vincular con una confirmación.";
+            await persistGmailReview(message,payload,reason);
+            outcomes.push({messageId:message.id,status:"review",reason});
+            continue;
+          }
+        } else {
+          const reason = confirmed.rows.length > 1
+            ? "Hay varias confirmaciones posibles para esta solicitud; requiere vinculación manual."
+            : "La confirmación existe, pero la solicitud no contiene suficientes datos para completar la reserva.";
+          await persistGmailReview(message,payload,reason);
+          outcomes.push({messageId:message.id,status:"review",reason});
+          continue;
+        }
       }
 
       if (payload.platform === "booking" && payload.externalReservationId && payload.checkIn &&
