@@ -168,6 +168,9 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     await pool.query("UPDATE reservations SET platform_fee=$1,net_amount=$2 WHERE id=$3",[financials.platformFee,financials.netAmount,reservationId]);
     await autoCreateCleaning(reservationId,checkOut,nights);
     await pool.query("UPDATE reservation_email_messages SET status='processed',parsed_payload=$1::jsonb,error=NULL,processed_at=now() WHERE id=$2",[JSON.stringify({...p,guestName,checkIn,checkOut,guestPaidAmount:paid,guestsCount:guests,childrenCount:children,babiesCount:babies}),item.id]);
+    if (process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true") {
+      await enqueueReservationNotification(reservationId, item.event_type === "modified" ? "modified" : "new");
+    }
     res.json({ok:true,status:existing.rows[0]?"updated":"imported",reservationId});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
@@ -193,6 +196,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
     if (process.env.INTEGRATION_IMPORT_ENABLED !== "true") return res.status(403).json({error:"La importación está desactivada. Activa INTEGRATION_IMPORT_ENABLED=true solo en Preview para probar."});
     const ids = Array.isArray(req.body?.messageIds) ? req.body.messageIds.filter((x:any)=>typeof x==="string") : [];
     if (!ids.length || ids.length > 200) return res.status(400).json({error:"Selecciona entre 1 y 200 correos."});
+    const allowNotifications = process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true";
     const {from,to,platform} = req.body || {};
     const all = await listGmailMessages(String(from),String(to),platform);
     const selected = all.filter(({message})=>ids.includes(message.id));
@@ -329,7 +333,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
         reservationId = Number(existing.rows[0].id);
         const wasAlreadyCancelled = existing.rows[0].status === "cancelled";
         await pool.query("UPDATE reservations SET status='cancelled',gross_amount=0,platform_fee=0,net_amount=0,booking_gross_amount=0,guest_paid_amount=0,cleaning_cost=0,last_synced_at=$1,sync_source='gmail' WHERE id=$2",[receivedAt,reservationId]);
-        if (!wasAlreadyCancelled) await enqueueReservationNotification(reservationId, "cancelled");
+        if (!wasAlreadyCancelled && allowNotifications) await enqueueReservationNotification(reservationId, "cancelled");
       } else {
         const nights = Math.round((Date.parse(payload.checkOut+"T00:00:00Z")-Date.parse(payload.checkIn+"T00:00:00Z"))/86400000);
         if (nights < 1) {
@@ -360,6 +364,9 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
       if (linkedRequestId) {
         await pool.query("UPDATE reservation_email_messages SET status='processed',external_reservation_id=$1,parsed_payload=parsed_payload || $2::jsonb,error=NULL,processed_at=now() WHERE id=$3",
           [payload.externalReservationId,JSON.stringify({linkedExternalReservationId:payload.externalReservationId,linkedToConfirmation:true}),linkedRequestId]);
+      }
+      if (allowNotifications && payload.eventType !== "cancelled") {
+        await enqueueReservationNotification(reservationId, payload.eventType === "modified" ? "modified" : "new");
       }
       outcomes.push({messageId:message.id,status:existing.rows[0]?"updated":payload.eventType==="cancelled"?"cancelled":"imported",reservationId});
     }
