@@ -150,12 +150,12 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     const nights = Math.round((Date.parse(checkOut+"T00:00:00Z")-Date.parse(checkIn+"T00:00:00Z"))/86400000);
     if (nights < 1) return res.status(400).json({error:"Las fechas de estancia no son válidas."});
     const existing = await pool.query("SELECT id FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[item.platform,p.externalReservationId]);
+    const receivedAt = new Date(item.received_at).toISOString();
     const gross = await calculateReceivedAmount(item.platform,paid);
     const bookingDate = receivedAt.slice(0,10);
     const financials = await calculateReservationAmounts(item.platform,bookingDate,checkIn,checkOut,nights,paid,gross);
     const cleaning = await getCleaningCostFromDB(nights,checkOut);
     const accounting = accountingDateForReservation(item.platform,checkIn,checkOut);
-    const receivedAt = new Date(item.received_at).toISOString();
     let reservationId:number;
     if (existing.rows[0]) {
       reservationId = Number(existing.rows[0].id);
