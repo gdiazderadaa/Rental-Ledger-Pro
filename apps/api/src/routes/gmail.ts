@@ -108,8 +108,6 @@ function parseGmailMessage(message: any) {
     || subject.match(/(?:instant booking|reserva inmediata)\s+(?:de\s+)?(.+?)\s*:/i);
   if (nameMatch) guestName = nameMatch[1].trim().replace(/\s+/g, " ");
 
-  const monthMap:
-
   const monthMap: Record<string, number> = {jan:1,january:1,ene:1,enero:1,feb:2,february:2,febrero:2,mar:3,march:3,marzo:3,apr:4,april:4,abr:4,abril:4,may:5,mayo:5,jun:6,june:6,junio:6,jul:7,july:7,julio:7,aug:8,august:8,ago:8,agosto:8,sep:9,september:9,sept:9,septiembre:9,oct:10,october:10,octubre:10,nov:11,november:11,noviembre:11,dec:12,december:12,dic:12,diciembre:12};
   let checkIn: string | null = null, checkOut: string | null = null;
   const dates = [...body.matchAll(/(?:check[- ]?in|check[- ]?out)\s*[:：]?\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)?\s*(\d{1,2})\s+([A-Za-záéíóú]+)(?:\s+(20\d{2}))?/gi)];
@@ -252,7 +250,7 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     const p = {...(item.parsed_payload || {}), ...req.body};
     const guestName = String(p.guestName || "").trim();
     const checkIn = String(p.checkIn || ""), checkOut = String(p.checkOut || "");
-    const paid = Number(p.guestPaidAmount), guests = Number(p.guestsCount || 1);
+    const paid = p.guestPaidAmount === "" || p.guestPaidAmount == null ? NaN : Number(p.guestPaidAmount), guests = Number(p.guestsCount || 1);
     const children = Number(p.childrenCount || 0), babies = Number(p.babiesCount || 0);
     if (!p.externalReservationId || !guestName || !/^20\d{2}-\d{2}-\d{2}$/.test(checkIn) ||
         !/^20\d{2}-\d{2}-\d{2}$/.test(checkOut) || !Number.isFinite(paid) || paid < 0 ||

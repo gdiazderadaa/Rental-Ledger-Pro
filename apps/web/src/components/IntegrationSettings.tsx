@@ -143,6 +143,7 @@ export function IntegrationSettings() {
                 <div><Label>Salida</Label><Input type="date" value={p.checkOut||""} onChange={e=>updateReviewField(item.id,"checkOut",e.target.value)}/></div>
                 <div><Label>Huéspedes</Label><Input type="number" min="1" step="1" value={p.guestsCount??1} onChange={e=>updateReviewField(item.id,"guestsCount",Number(e.target.value))}/></div>
                 <div><Label>Menores</Label><Input type="number" min="0" step="1" value={p.childrenCount??0} onChange={e=>updateReviewField(item.id,"childrenCount",Number(e.target.value))}/></div>
+                <div><Label>Bebés</Label><Input type="number" min="0" step="1" value={p.babiesCount??0} onChange={e=>updateReviewField(item.id,"babiesCount",Number(e.target.value))}/></div>
                 <div className="sm:col-span-2"><Button size="sm" disabled={busy} onClick={()=>reprocessReview(item)}>Guardar y crear/actualizar reserva</Button></div>
               </div>:<p className="text-xs text-muted-foreground">Solicitud Booking.com sin identificador confirmado. Se vinculará automáticamente cuando llegue una confirmación compatible; si hay varias coincidencias, quedará pendiente de revisión.</p>}
             </div>;
