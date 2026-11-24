@@ -282,7 +282,10 @@ integrationsPublicRouter.post("/integrations/whatsapp/webhook", async (req,res) 
       }
     }
     res.sendStatus(200);
-  } catch(error){res.status(500).json({error:(error as Error).message});}
+  } catch(error){
+    console.error("[whatsapp-webhook] processing failed", error);
+    res.status(500).json({error:(error as Error).message});
+  }
 });
 
 router.get("/integrations/outlook/review",async(_req,res)=>{
@@ -518,6 +521,7 @@ router.get("/integrations/whatsapp/status", async (_req,res) => {
 });
 
 router.get("/integrations/whatsapp/test/:messageId",async (req,res)=>{
+  res.set("Cache-Control","no-store, no-cache, must-revalidate, proxy-revalidate").set("Pragma","no-cache").set("Expires","0");
   try {
     const messageId=String(req.params.messageId||"");
     if(!/^wamid\./.test(messageId)) return res.status(400).json({error:"Identificador de mensaje no válido."});
