@@ -5,6 +5,7 @@ import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { getCleaningCostFromDB } from "../lib/pricing";
 import { parseGmailMessage } from "../lib/gmail-parser.js";
+import { enqueueReservationNotification } from "../lib/reservation-notifications";
 
 const router = Router();
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -157,8 +158,7 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     if (existing.rows[0]) {
       reservationId = Number(existing.rows[0].id);
       await pool.query("UPDATE reservations SET status=CASE WHEN status='cancelled' THEN status ELSE 'active' END,guest_name=$1,booking_date=$2,check_in=$3,check_out=$4,nights=$5,gross_amount=$6,guest_paid_amount=$7,platform_fee=0,net_amount=$6,guests_count=$8,children_count=$9,babies_count=$10,cleaning_cost=$11,year=$12,month=$13,last_synced_at=$14,sync_source='gmail' WHERE id=$15",
-        [guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,guests,children,babies,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);
-    } else {
+        [guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,guests,children,babies,cleaning,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,receivedAt,reservationId]);    } else {
       const inserted=await pool.query("INSERT INTO reservations(platform,status,guest_name,booking_date,check_in,check_out,nights,gross_amount,booking_gross_amount,guest_paid_amount,platform_fee,net_amount,cleaning_cost,guests_count,children_count,babies_count,needs_crib,needs_high_chair,needs_baby_bath,year,month,external_reservation_id,external_confirmation_code,sync_source,last_synced_at) VALUES($1,'active',$2,$3,$4,$5,$6,$7,NULL,$8,0,$7,$9,$10,$11,$12,false,false,false,$13,$14,$15,$15,'gmail',$16) RETURNING id",
         [item.platform,guestName,receivedAt.slice(0,10),checkIn,checkOut,nights,gross,paid,cleaning,guests,children,babies,accounting.getUTCFullYear(),accounting.getUTCMonth()+1,p.externalReservationId,receivedAt]);
       reservationId=Number(inserted.rows[0].id);
@@ -317,15 +317,16 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
         outcomes.push({messageId:message.id,status:"review",reason:payload.reason}); continue;
       }
       const existing = await pool.query("SELECT id,status FROM reservations WHERE platform=$1 AND external_reservation_id=$2 LIMIT 1",[payload.platform,payload.externalReservationId]);
-      let reservationId: number;
-      if (payload.eventType === "cancelled") {
+      let reservationId: number;      if (payload.eventType === "cancelled") {
         if (!existing.rows[0]) {
           const reason = "No existe reserva para cancelar";
           await persistGmailReview(message,payload,reason);
           outcomes.push({messageId:message.id,status:"review",reason}); continue;
         }
         reservationId = Number(existing.rows[0].id);
+        const wasAlreadyCancelled = existing.rows[0].status === "cancelled";
         await pool.query("UPDATE reservations SET status='cancelled',gross_amount=0,platform_fee=0,net_amount=0,booking_gross_amount=0,guest_paid_amount=0,cleaning_cost=0,last_synced_at=$1,sync_source='gmail' WHERE id=$2",[receivedAt,reservationId]);
+        if (!wasAlreadyCancelled) await enqueueReservationNotification(reservationId, "cancelled");
       } else {
         const nights = Math.round((Date.parse(payload.checkOut+"T00:00:00Z")-Date.parse(payload.checkIn+"T00:00:00Z"))/86400000);
         if (nights < 1) {
