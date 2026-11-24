@@ -96,9 +96,27 @@ export function IntegrationSettings() {
       setMessage("La configuración de WhatsApp no está lista. Revisa el modo y la plantilla de prueba en las variables de entorno de la API.");
       return;
     }
-    const r=await authFetch(`${API}/api/integrations/whatsapp/test`,{method:"POST",body:JSON.stringify({phoneNumber})});
-    const d=await r.json();
-    setMessage(r.ok?`Prueba enviada con ${d.templateName} (${d.languageCode}): ${d.messageId || "OK"}`:(d.error || "Error WhatsApp"));
+    setBusy(true);setMessage("Enviando mensaje de prueba a Meta...");
+    try {
+      const r=await authFetch(`${API}/api/integrations/whatsapp/test`,{method:"POST",body:JSON.stringify({phoneNumber})});
+      const d=await r.json();
+      if(!r.ok) throw new Error(d.error || "Error WhatsApp");
+      setMessage(`Meta ha aceptado el mensaje (${d.messageId}). Esperando confirmación de entrega...`);
+      let latest:any={status:"accepted"};
+      for(let attempt=0;attempt<8;attempt++){
+        await new Promise(resolve=>setTimeout(resolve,1500));
+        const statusResponse=await authFetch(`${API}/api/integrations/whatsapp/test/${encodeURIComponent(d.messageId)}`);
+        if(statusResponse.ok){
+          latest=await statusResponse.json();
+          if(["delivered","read","failed"].includes(latest.status)) break;
+        }
+      }
+      const labels:Record<string,string>={accepted:"Aceptado por Meta; pendiente de confirmación",sent:"Enviado por Meta; pendiente de entrega",delivered:"Entregado al dispositivo",read:"Leído",failed:"Fallido"};
+      const summary=labels[latest.status]||`Estado: ${latest.status}`;
+      setMessage(`Prueba ${d.templateName} (${d.languageCode}): ${summary} · ${d.messageId}${latest.lastError ? ` · Error: ${latest.lastError}` : ""}`);
+    } catch(e) {
+      setMessage((e as Error).message);
+    } finally {setBusy(false);}
   };
   return <Card className="shadow-sm">
     <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de Gmail y WhatsApp</CardTitle></CardHeader>
