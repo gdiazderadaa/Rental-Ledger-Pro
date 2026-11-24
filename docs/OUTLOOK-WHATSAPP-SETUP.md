@@ -38,7 +38,9 @@ The Entra app needs delegated Microsoft Graph permission `Mail.Read` and `offlin
 - `META_WHATSAPP_TEST_TEMPLATE_PARAMETERS=[]`: optional JSON array of text values matching the test template's body placeholders, in order.
 - `META_WHATSAPP_TEMPLATE_LANGUAGE=en_GB`: language used by reservation-notification templates.
 
-The integration expects approved notification templates named `reservation_new`, `reservation_modified`, and `reservation_cancelled`, each with five body placeholders in this order: guest name, check-in, check-out, guest-paid total, external booking reference. The manual **Enviar prueba** action uses the separate `META_WHATSAPP_TEST_TEMPLATE` and optional `META_WHATSAPP_TEST_TEMPLATE_PARAMETERS`; it never silently falls back to `hello_world` for a Business number. Set mode to `test` only with Meta's public test phone number.
+The reservation outbox uses the selected sender from `META_WHATSAPP_MODE`. In `test` mode it uses only `META_WHATSAPP_TEST_ACCESS_TOKEN` and `META_WHATSAPP_TEST_PHONE_NUMBER_ID`; it never falls back to the Spanish Business sender. In `business` mode it uses only the Business credentials. The notification templates are `reserva_nueva` (5 body parameters: platform, check-in, check-out, guest count, guest-paid total), `reserva_modificada` (same 5 parameters), and `reserva_cancelada` (4 parameters: platform, check-in, check-out, guest count), all in `es_ES`. The manual **Enviar prueba** action remains a separate `hello_world` check using `META_WHATSAPP_TEST_TEMPLATE` and `META_WHATSAPP_TEST_TEMPLATE_PARAMETERS`.
+
+Important: WhatsApp templates belong to a WhatsApp Business Account (WABA), not merely to the Meta app. The three Spanish templates must also exist and be approved in the WABA attached to the public test sender. Templates created only in the Spanish Business WABA are not automatically available to the public test number.
 
 ## Frontend environment
 
