@@ -358,7 +358,7 @@ function ReservationsTable({
                 <TableCell>
                   <div className="font-medium">{r.guestName}</div>
                   <div className="text-xs text-muted-foreground mt-0.5">
-                    {`${r.guestsCount ?? 1}/${r.childrenCount ?? 0}/${r.babiesCount ?? 0}`}
+                    {`${Math.max(0, (r.guestsCount ?? 1) - (r.childrenCount ?? 0) - (r.babiesCount ?? 0))}/${r.childrenCount ?? 0}/${r.babiesCount ?? 0}`}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -1539,7 +1539,8 @@ export default function Reservations() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>Adultos</Label>
+              <Label>Huéspedes (total)</Label>
+              <p className="text-xs text-muted-foreground">Incluye adultos, niños y bebés; los dos campos siguientes indican el desglose.</p>
               <Input type="text" inputMode="numeric" {...register("guestsCount", { setValueAs: parseLocalizedNumber })} />
               {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
             </div>
@@ -1784,7 +1785,7 @@ export default function Reservations() {
                           </Badge>
                         </TableCell>
                         <TableCell className="font-medium">{reservation.guestName}</TableCell>
-                        <TableCell className="text-right">{`${reservation.guestsCount ?? 1}/${reservation.childrenCount ?? 0}/${reservation.babiesCount ?? 0}`}</TableCell>
+                        <TableCell className="text-right">{`${Math.max(0, (reservation.guestsCount ?? 1) - (reservation.childrenCount ?? 0) - (reservation.babiesCount ?? 0))}/${reservation.childrenCount ?? 0}/${reservation.babiesCount ?? 0}`}</TableCell>
                         <TableCell>{formatDate(reservation.checkIn)}</TableCell>
                         <TableCell>{formatDate(reservation.checkOut)}</TableCell>
                         <TableCell className="text-right">{reservation.nights}</TableCell>
