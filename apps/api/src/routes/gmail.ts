@@ -141,7 +141,7 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
     const p = {...(item.parsed_payload || {}), ...req.body};
     const eventType = item.event_type || p.eventType;
     const externalReservationId = String(p.externalReservationId || item.external_reservation_id || "").trim();
-    const receivedAt = new Date(item.received_at).toISOString();
+    const cancellationReceivedAt = new Date(item.received_at).toISOString();
 
     // Cancellation review is intentionally platform-agnostic: the stable key is
     // (platform, external reservation ID), whether the source is Airbnb, Booking or Vrbo.
@@ -160,7 +160,7 @@ router.post("/integrations/gmail/review/:id/reprocess", async (req,res) => {
       const wasAlreadyCancelled = existing.rows[0].status === "cancelled";
       await pool.query(
         "UPDATE reservations SET status='cancelled',gross_amount=0,platform_fee=0,net_amount=0,booking_gross_amount=0,guest_paid_amount=0,cleaning_cost=0,last_synced_at=$1,sync_source='gmail' WHERE id=$2",
-        [receivedAt,reservationId]
+        [cancellationReceivedAt,reservationId]
       );
       const processedPayload = {...p, platform:item.platform, externalReservationId, eventType:"cancelled", status:"processed", reason:null};
       await pool.query(
