@@ -46,12 +46,28 @@ Important: WhatsApp templates belong to a WhatsApp Business Account (WABA), not 
 
 For local development, set `VITE_API_BASE_URL` to the local API origin (for example `http://localhost:3000`). For Vercel Preview, set it to the Preview API origin. It is a public URL, not a secret.
 
+## Gmail import and notification testing
+
+The Gmail integration currently reads existing mailbox messages when the user runs **Preview** and then **Import** from Settings. This is a manual historical import, not a real-time Gmail push trigger. It is sufficient to test the full import-to-outbox path without waiting for a new booking email:
+
+1. Connect the test Gmail mailbox in Rental Ledger.
+2. In Settings > Integrations, choose a date range containing a genuine Airbnb, Booking.com or Vrbo reservation email.
+3. Run Preview and inspect the parsed reservation details. Only messages marked ready can be imported directly; incomplete messages stay in review.
+4. Set `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=true` on this Preview branch only after the Meta test sender is configured and its three Spanish templates are approved.
+5. Import one selected ready message. The reservation is saved first, then its WhatsApp notification is queued for enabled internal recipients.
+6. Run the WhatsApp outbox worker (or wait for the Preview cron) and check the recipient's test WhatsApp.
+
+Re-running an already processed email must not create another reservation or notification. Booking.com confirmations may need completion in the review editor because some confirmation emails do not contain the guest name, checkout date or total paid.
+
+For a genuinely automatic notification when a new Gmail message arrives, a separate Gmail polling/watch processor is still required. The current Gmail code does not subscribe to Gmail push notifications or poll the inbox from the cron worker. Do not assume that merely receiving an email will trigger a WhatsApp message yet.
+
 ## Local-only safety switches
 
 - `INTEGRATION_IMPORT_ENABLED=true` enables historical import.
-- `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` keeps historical imports from queuing WhatsApp messages.
+- `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` keeps historical imports from queuing WhatsApp messages by default. Turn it on only for a deliberate Preview test.
+- The outbox uses `META_WHATSAPP_MODE=test` and the test sender credentials in test mode; it does not fall back to the Spanish Business number.
 - Use a dedicated local/test PostgreSQL database and a test WhatsApp recipient.
-- Do not enable the historical import switch on production until parser fixtures, migrations, and idempotency tests have passed.
+- Do not enable either import switch on production until parser fixtures, migrations, and idempotency tests have passed.
 
 ## Provider webhook URLs
 
