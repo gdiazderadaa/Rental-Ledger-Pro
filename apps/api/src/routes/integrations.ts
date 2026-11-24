@@ -506,12 +506,20 @@ router.get("/integrations/whatsapp/status", async (_req,res) => {
   const templateName = (process.env.META_WHATSAPP_TEST_TEMPLATE || (mode === "test" ? "hello_world" : "")).trim();
   const languageCode = process.env.META_WHATSAPP_TEST_TEMPLATE_LANGUAGE
     || (mode === "test" ? "en_US" : process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB");
-  const credentialsConfigured = Boolean(process.env.META_WHATSAPP_ACCESS_TOKEN && process.env.META_WHATSAPP_PHONE_NUMBER_ID && process.env.META_GRAPH_API_VERSION);
-  const templateConfigured = Boolean(templateName) && (mode === "test" || templateName.toLowerCase() !== "hello_world");
+  const businessCredentialsConfigured = Boolean(process.env.META_WHATSAPP_ACCESS_TOKEN && process.env.META_WHATSAPP_PHONE_NUMBER_ID && process.env.META_GRAPH_API_VERSION);
+  const testCredentialsConfigured = Boolean(process.env.META_WHATSAPP_TEST_ACCESS_TOKEN && process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID && process.env.META_GRAPH_API_VERSION);
+  const credentialsConfigured = mode === "test" ? testCredentialsConfigured : businessCredentialsConfigured;
+  const templateConfigured = Boolean(templateName) && (mode === "test"
+    ? templateName.toLowerCase() === "hello_world"
+    : templateName.toLowerCase() !== "hello_world");
   res.json({
     configured: credentialsConfigured,
     mode,
-    phoneNumberIdConfigured: Boolean(process.env.META_WHATSAPP_PHONE_NUMBER_ID),
+    phoneNumberIdConfigured: mode === "test"
+      ? Boolean(process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID)
+      : Boolean(process.env.META_WHATSAPP_PHONE_NUMBER_ID),
+    businessCredentialsConfigured,
+    testCredentialsConfigured,
     templateName: templateName || null,
     languageCode,
     ready: credentialsConfigured && templateConfigured,
@@ -536,15 +544,19 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
     if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
     const recipient=await pool.query("SELECT id FROM whatsapp_notification_recipients WHERE phone_number=$1 AND enabled=true AND consent_confirmed=true",[phoneNumber]);
     if(!recipient.rows[0]) return res.status(403).json({error:"El destinatario debe estar registrado y haber confirmado el consentimiento."});
-    const token=process.env.META_WHATSAPP_ACCESS_TOKEN;
-    const phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID;
-    const version=process.env.META_GRAPH_API_VERSION;
     const mode=process.env.META_WHATSAPP_MODE === "test" ? "test" : "business";
+    // Test sends use the Meta test sender and token; the notification outbox
+    // always uses the separate Business credentials below.
+    const token=mode === "test" ? process.env.META_WHATSAPP_TEST_ACCESS_TOKEN : process.env.META_WHATSAPP_ACCESS_TOKEN;
+    const phoneId=mode === "test" ? process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID : process.env.META_WHATSAPP_PHONE_NUMBER_ID;
+    const version=process.env.META_GRAPH_API_VERSION;
     const templateName=(process.env.META_WHATSAPP_TEST_TEMPLATE || (mode === "test" ? "hello_world" : "")).trim();
     const languageCode=process.env.META_WHATSAPP_TEST_TEMPLATE_LANGUAGE
       || (mode === "test" ? "en_US" : process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB");
 
-    if(!token||!phoneId||!version) return res.status(503).json({error:"Falta configurar META_WHATSAPP_ACCESS_TOKEN, META_WHATSAPP_PHONE_NUMBER_ID o META_GRAPH_API_VERSION."});
+    if(!token||!phoneId||!version) return res.status(503).json({error:mode === "test"
+      ? "Falta configurar META_WHATSAPP_TEST_ACCESS_TOKEN, META_WHATSAPP_TEST_PHONE_NUMBER_ID o META_GRAPH_API_VERSION."
+      : "Falta configurar META_WHATSAPP_ACCESS_TOKEN, META_WHATSAPP_PHONE_NUMBER_ID o META_GRAPH_API_VERSION."});
     if(mode === "business" && (!templateName || templateName.toLowerCase() === "hello_world")) {
       return res.status(503).json({error:"Configura META_WHATSAPP_TEST_TEMPLATE con el nombre de una plantilla aprobada para tu número de WhatsApp Business. hello_world solo se permite en modo test con el número público de pruebas de Meta."});
     }
