@@ -4,6 +4,7 @@ import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 import { getCleaningCostFromDB } from "../lib/pricing";
+import { getWhatsAppSenderConfig } from "../lib/whatsapp-templates.js";
 
 export const integrationsPublicRouter = Router();
 const router = Router();
@@ -608,14 +609,14 @@ router.post("/integrations/whatsapp/test",async (req,res)=>{
 });
 
 async function runWhatsAppOutbox() {
-  const token=process.env.META_WHATSAPP_ACCESS_TOKEN, phoneId=process.env.META_WHATSAPP_PHONE_NUMBER_ID, version=process.env.META_GRAPH_API_VERSION;
-  if(!token||!phoneId||!version) throw new Error("Meta WhatsApp Cloud API no está configurada.");
+  const sender=getWhatsAppSenderConfig();
+  const {token,phoneNumberId:phoneId,apiVersion:version,languageCode}=sender;
   const claimed=await pool.query("WITH picked AS (SELECT id FROM whatsapp_notification_outbox WHERE (status='pending' OR (status='sending' AND claimed_at<now()-interval '10 minutes')) AND next_attempt_at<=now() AND attempts<5 ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE whatsapp_notification_outbox o SET status='sending',claimed_at=now(),attempts=o.attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*");
   const results=[];
   for(const item of claimed.rows){
     const recipient=await pool.query("SELECT phone_number FROM whatsapp_notification_recipients WHERE id=$1 AND enabled=true AND consent_confirmed=true",[item.recipient_id]);
     if(!recipient.rows[0]){await pool.query("UPDATE whatsapp_notification_outbox SET status='failed',last_error='Recipient disabled or deleted' WHERE id=$1",[item.id]);continue;}
-    const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:recipient.rows[0].phone_number,type:"template",template:{name:item.template_name,language:{code:process.env.META_WHATSAPP_TEMPLATE_LANGUAGE||"en_GB"},components:[{type:"body",parameters:(item.template_parameters||[]).map((value:string)=>({type:"text",text:String(value)}))}]}})});
+    const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:recipient.rows[0].phone_number,type:"template",template:{name:item.template_name,language:{code:languageCode},components:[{type:"body",parameters:(item.template_parameters||[]).map((value:string)=>({type:"text",text:String(value)}))}]}})});
     const data=await response.json() as any;
     if(response.ok){
       const messageId=String(data.messages?.[0]?.id||"");
@@ -625,7 +626,7 @@ async function runWhatsAppOutbox() {
         await pool.query(`INSERT INTO whatsapp_message_tracking(provider_message_id,message_type,recipient_phone,status,template_name,template_language)
           VALUES($1,'notification',$2,'sent',$3,$4)
           ON CONFLICT(provider_message_id) DO UPDATE SET message_type='notification',recipient_phone=EXCLUDED.recipient_phone,status='sent',updated_at=now()`,
-          [messageId,recipient.rows[0].phone_number,item.template_name,process.env.META_WHATSAPP_TEMPLATE_LANGUAGE||"en_GB"]);
+          [messageId,recipient.rows[0].phone_number,item.template_name,languageCode]);
       }
       results.push({id:item.id,status:"sent"});
     }
