@@ -430,8 +430,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
         }
       }
 
-      if (payload.platform === "booking" && payload.externalReservationId && payload.checkIn &&
-          (!payload.guestName || !payload.checkOut || payload.guestPaidAmount == null || !Number.isFinite(Number(payload.guestPaidAmount)))) {
+      if (payload.platform === "booking" && payload.externalReservationId && payload.checkIn) {
         const requests = await pool.query(
           "SELECT id,parsed_payload FROM reservation_email_messages WHERE platform='booking' AND status='review' AND parsed_payload->>'bookingRequest'='true' AND parsed_payload->>'checkIn'=$1 AND received_at BETWEEN ($2::timestamptz - interval '7 days') AND ($2::timestamptz + interval '7 days') ORDER BY received_at DESC LIMIT 20",
           [payload.checkIn,receivedAt]
