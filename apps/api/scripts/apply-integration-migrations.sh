@@ -10,10 +10,10 @@ for migration in \
   lib/db/drizzle/20261119_reconcile_quarterly_recurring.sql \
   lib/db/drizzle/20261120_reconcile_reservation_baseline.sql \
   lib/db/drizzle/20261121_reconcile_platform_commission_config.sql \
-  lib/db/drizzle/20261122_outlook_whatsapp_integrations.sql \
+  lib/db/drizzle/20261122_outlook_integrations.sql \
   lib/db/drizzle/20261123_integration_jobs.sql \
-  lib/db/drizzle/20261124_whatsapp_recipient_consent.sql \
-  lib/db/drizzle/20261125_integration_worker_recovery.sql
+  lib/db/drizzle/20261125_integration_worker_recovery.sql \
+  lib/db/drizzle/20261126_web_push_notifications.sql
 do
   echo "Applying ${migration}"
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
