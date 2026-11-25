@@ -6,7 +6,6 @@ import importRouter from "./import";
 import settingsRouter from "./settings";
 import expensesRouter from "./expenses";
 import { basicAuth } from "../middlewares/auth";
-import integrationsRouter from "./integrations";
 import gmailRouter from "./gmail";
 import { pushAdminRouter } from "./pushRoutes";
 
@@ -23,7 +22,6 @@ router.use(cleaningsRouter);
 router.use(importRouter);
 router.use(settingsRouter);
 router.use(expensesRouter);
-router.use(integrationsRouter);
 router.use(gmailRouter);
 
 export default router;
