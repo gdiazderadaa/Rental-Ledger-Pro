@@ -1121,6 +1121,16 @@ export default function Reservations() {
     setDialogOpen(true);
   };
 
+  useEffect(() => {
+    const requestedId = new URLSearchParams(window.location.search).get("reservationId");
+    if (!requestedId || !reservations) return;
+    const target = reservations.find((item) => item.id === Number(requestedId));
+    if (target) {
+      openEdit(target);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [reservations]);
+
   const onSubmit = (data: FormData) => {
     setSaveError(null);
     if (!editingId && data.platform !== "own" && data.guestPaidAmount === undefined) {
