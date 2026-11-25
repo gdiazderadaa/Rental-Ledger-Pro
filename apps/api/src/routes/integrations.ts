@@ -1,10 +1,9 @@
 import { Router, type Request, type Response } from "express";
-import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual, createHmac } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, autoCreateCleaning } from "./reservations";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 import { getCleaningCostFromDB } from "../lib/pricing";
-import { getWhatsAppSenderConfig } from "../lib/whatsapp-templates.js";
 
 export const integrationsPublicRouter = Router();
 const router = Router();
@@ -223,71 +222,6 @@ integrationsPublicRouter.post("/integrations/outlook/webhook", async (req,res) =
   } catch(error){res.status(500).json({error:(error as Error).message});}
 });
 
-let whatsappTrackingReady: Promise<void> | null = null;
-async function ensureWhatsAppMessageTrackingTable() {
-  if(!whatsappTrackingReady) {
-    whatsappTrackingReady=pool.query(`CREATE TABLE IF NOT EXISTS whatsapp_message_tracking (
-      provider_message_id text PRIMARY KEY,
-      message_type text NOT NULL DEFAULT 'unknown',
-      recipient_phone text,
-      status text NOT NULL DEFAULT 'accepted',
-      template_name text,
-      template_language text,
-      last_error text,
-      meta_error jsonb,
-      last_status_at timestamptz,
-      events jsonb NOT NULL DEFAULT '[]'::jsonb,
-      created_at timestamptz NOT NULL DEFAULT now(),
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )`).then(()=>undefined).catch(error=>{whatsappTrackingReady=null;throw error;});
-  }
-  await whatsappTrackingReady;
-}
-
-integrationsPublicRouter.get("/integrations/whatsapp/webhook", (req,res) => {
-  const expected=process.env.META_WHATSAPP_VERIFY_TOKEN || "";
-  const mode=String(req.query["hub.mode"]||"");
-  const token=String(req.query["hub.verify_token"]||"");
-  const challenge=String(req.query["hub.challenge"]||"");
-  if(mode==="subscribe" && expected && constantTimeEqual(token,expected)) return res.status(200).type("text/plain").send(challenge);
-  res.sendStatus(403);
-});
-integrationsPublicRouter.post("/integrations/whatsapp/webhook", async (req,res) => {
-  try {
-    const appSecret=process.env.META_APP_SECRET || "";
-    const signature=String(req.headers["x-hub-signature-256"]||"");
-    const raw=(req as any).rawBody as Buffer|undefined;
-    if(!appSecret || !raw || !signature.startsWith("sha256=")) return res.sendStatus(401);
-    const expected="sha256="+createHmac("sha256",appSecret).update(raw).digest("hex");
-    if(!constantTimeEqual(signature,expected)) return res.sendStatus(401);
-    await ensureWhatsAppMessageTrackingTable();
-    for(const entry of req.body?.entry||[]) for(const change of entry.changes||[]) {
-      for(const status of change.value?.statuses||[]) {
-        const state=String(status.status||"unknown");
-        const error=status.errors?.[0]||null;
-        const errorText=error ? String(error.message||error.title||JSON.stringify(error)) : null;
-        const statusAt=Number(status.timestamp);
-        await pool.query(`INSERT INTO whatsapp_message_tracking
-          (provider_message_id,message_type,recipient_phone,status,last_error,meta_error,last_status_at,events)
-          VALUES($1::text,'unknown',$2::text,$3::text,$4::text,$5::jsonb,CASE WHEN $6::double precision>0 THEN to_timestamp($6::double precision) ELSE now() END,
-            jsonb_build_array(jsonb_build_object('status',$3::text,'timestamp',$6::double precision,'recipient_id',$7::text,'errors',$5::jsonb)))
-          ON CONFLICT(provider_message_id) DO UPDATE SET
-            recipient_phone=COALESCE(EXCLUDED.recipient_phone,whatsapp_message_tracking.recipient_phone),
-            status=EXCLUDED.status,last_error=EXCLUDED.last_error,meta_error=EXCLUDED.meta_error,
-            last_status_at=EXCLUDED.last_status_at,
-            events=whatsapp_message_tracking.events || EXCLUDED.events,updated_at=now()`,
-          [status.id,status.recipient_id||null,state,errorText,JSON.stringify(error),Number.isFinite(statusAt)?statusAt:0,status.recipient_id||null]);
-        await pool.query("UPDATE whatsapp_notification_outbox SET status=CASE WHEN $1='read' THEN 'delivered' WHEN $1 IN ('sent','delivered','failed') THEN $1 ELSE status END,last_error=$2 WHERE provider_message_id=$3",
-          [state,errorText,status.id]);
-      }
-    }
-    res.sendStatus(200);
-  } catch(error){
-    console.error("[whatsapp-webhook] processing failed", error);
-    res.status(500).json({error:(error as Error).message});
-  }
-});
-
 router.get("/integrations/outlook/review",async(_req,res)=>{
   const result=await pool.query("SELECT id,platform,external_reservation_id,event_type,received_at,subject,sender,error,parsed_payload FROM reservation_email_messages WHERE status='review' ORDER BY received_at DESC LIMIT 100");
   res.json(result.rows);
@@ -482,172 +416,6 @@ router.post("/integrations/outlook/manual/import", async (req,res) => {
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
 
-router.get("/integrations/whatsapp/recipients",async (_req,res)=>{
-  const rows=await pool.query("SELECT id,display_name,phone_number,enabled,consent_confirmed,notify_new,notify_modified,notify_cancelled,platforms FROM whatsapp_notification_recipients ORDER BY id");
-  res.json(rows.rows);
-});
-router.post("/integrations/whatsapp/recipients",async (req,res)=>{
-  const {displayName,phoneNumber,consentConfirmed=false,enabled=true,notifyNew=true,notifyModified=true,notifyCancelled=true,platforms=["airbnb","booking","vrbo"]}=req.body||{};
-  if(!displayName||consentConfirmed!==true||!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Nombre, número E.164 y confirmación de consentimiento obligatorios."});
-  const result=await pool.query(`INSERT INTO whatsapp_notification_recipients(display_name,phone_number,consent_confirmed,consent_confirmed_at,enabled,notify_new,notify_modified,notify_cancelled,platforms) VALUES($1,$2,true,now(),$3,$4,$5,$6,$7) RETURNING id,display_name,phone_number,enabled,consent_confirmed,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms]);
-  res.status(201).json(result.rows[0]);
-});
-router.put("/integrations/whatsapp/recipients/:id",async (req,res)=>{
-  const {displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms}=req.body||{};
-  if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
-  const result=await pool.query(`UPDATE whatsapp_notification_recipients SET display_name=$1,phone_number=$2,enabled=$3,notify_new=$4,notify_modified=$5,notify_cancelled=$6,platforms=$7,updated_at=now() WHERE id=$8 RETURNING id,display_name,phone_number,enabled,notify_new,notify_modified,notify_cancelled,platforms`,[displayName,phoneNumber,enabled,notifyNew,notifyModified,notifyCancelled,platforms,Number(req.params.id)]);
-  if(!result.rows[0]) return res.status(404).json({error:"Destinatario no encontrado"});
-  return res.json(result.rows[0]);
-});
-router.delete("/integrations/whatsapp/recipients/:id",async (req,res)=>{
-  await pool.query("DELETE FROM whatsapp_notification_recipients WHERE id=$1",[Number(req.params.id)]); res.status(204).end();
-});
-router.get("/integrations/whatsapp/status", async (_req,res) => {
-  const mode = process.env.META_WHATSAPP_MODE === "test" ? "test" : "business";
-  const templateName = (process.env.META_WHATSAPP_TEST_TEMPLATE || (mode === "test" ? "hello_world" : "")).trim();
-  const languageCode = process.env.META_WHATSAPP_TEST_TEMPLATE_LANGUAGE
-    || (mode === "test" ? "en_US" : process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB");
-  const businessCredentialsConfigured = Boolean(process.env.META_WHATSAPP_ACCESS_TOKEN && process.env.META_WHATSAPP_PHONE_NUMBER_ID && process.env.META_GRAPH_API_VERSION);
-  const testCredentialsConfigured = Boolean(process.env.META_WHATSAPP_TEST_ACCESS_TOKEN && process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID && process.env.META_GRAPH_API_VERSION);
-  const credentialsConfigured = mode === "test" ? testCredentialsConfigured : businessCredentialsConfigured;
-  const templateConfigured = Boolean(templateName) && (mode === "test"
-    ? templateName.toLowerCase() === "hello_world"
-    : templateName.toLowerCase() !== "hello_world");
-  res.json({
-    configured: credentialsConfigured,
-    mode,
-    phoneNumberIdConfigured: mode === "test"
-      ? Boolean(process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID)
-      : Boolean(process.env.META_WHATSAPP_PHONE_NUMBER_ID),
-    senderPhoneNumberId: mode === "test"
-      ? process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID || null
-      : process.env.META_WHATSAPP_PHONE_NUMBER_ID || null,
-    businessCredentialsConfigured,
-    testCredentialsConfigured,
-    templateName: templateName || null,
-    languageCode,
-    ready: credentialsConfigured && templateConfigured,
-  });
-});
-
-router.get("/integrations/whatsapp/outbox",async (_req,res)=>{
-  try{
-    const rows=await pool.query(`SELECT o.id,o.reservation_id,o.event_type,o.event_version,o.template_name,
-      o.provider_message_id,o.status,o.attempts,o.next_attempt_at,o.last_error,o.created_at,o.sent_at,
-      r.display_name AS recipient_name,r.phone_number
-      FROM whatsapp_notification_outbox o
-      LEFT JOIN whatsapp_notification_recipients r ON r.id=o.recipient_id
-      ORDER BY o.created_at DESC,o.id DESC LIMIT 100`);
-    const counts=await pool.query(`SELECT status,count(*)::int AS count FROM whatsapp_notification_outbox GROUP BY status`);
-    return res.json({items:rows.rows,counts:counts.rows});
-  }catch(error){return res.status(500).json({error:(error as Error).message});}
-});
-
-router.get("/integrations/whatsapp/test/:messageId",async (req,res)=>{
-  res.set("Cache-Control","no-store, no-cache, must-revalidate, proxy-revalidate").set("Pragma","no-cache").set("Expires","0");
-  try {
-    const messageId=String(req.params.messageId||"");
-    if(!/^wamid\./.test(messageId)) return res.status(400).json({error:"Identificador de mensaje no válido."});
-    await ensureWhatsAppMessageTrackingTable();
-    const result=await pool.query("SELECT provider_message_id AS \"messageId\",message_type AS \"messageType\",recipient_phone AS \"recipientPhone\",status,template_name AS \"templateName\",template_language AS \"templateLanguage\",last_error AS \"lastError\",meta_error AS \"metaError\",last_status_at AS \"lastStatusAt\",events,created_at AS \"createdAt\",updated_at AS \"updatedAt\" FROM whatsapp_message_tracking WHERE provider_message_id=$1",[messageId]);
-    if(!result.rows[0]) return res.status(404).json({error:"Todavía no hay confirmación de estado para este mensaje.",status:"accepted"});
-    return res.json(result.rows[0]);
-  } catch(error) { return res.status(500).json({error:(error as Error).message}); }
-});
-
-router.post("/integrations/whatsapp/test",async (req,res)=>{
-  try {
-    const {phoneNumber}=req.body||{};
-    if(!/^\+[1-9]\d{7,14}$/.test(phoneNumber||"")) return res.status(400).json({error:"Número E.164 no válido."});
-    const recipient=await pool.query("SELECT id FROM whatsapp_notification_recipients WHERE phone_number=$1 AND enabled=true AND consent_confirmed=true",[phoneNumber]);
-    if(!recipient.rows[0]) return res.status(403).json({error:"El destinatario debe estar registrado y haber confirmado el consentimiento."});
-    const mode=process.env.META_WHATSAPP_MODE === "test" ? "test" : "business";
-    // Test sends use the Meta test sender and token; the notification outbox
-    // always uses the separate Business credentials below.
-    const token=mode === "test" ? process.env.META_WHATSAPP_TEST_ACCESS_TOKEN : process.env.META_WHATSAPP_ACCESS_TOKEN;
-    const phoneId=mode === "test" ? process.env.META_WHATSAPP_TEST_PHONE_NUMBER_ID : process.env.META_WHATSAPP_PHONE_NUMBER_ID;
-    const version=process.env.META_GRAPH_API_VERSION;
-    const templateName=(process.env.META_WHATSAPP_TEST_TEMPLATE || (mode === "test" ? "hello_world" : "")).trim();
-    const languageCode=process.env.META_WHATSAPP_TEST_TEMPLATE_LANGUAGE
-      || (mode === "test" ? "en_US" : process.env.META_WHATSAPP_TEMPLATE_LANGUAGE || "en_GB");
-
-    if(!token||!phoneId||!version) return res.status(503).json({error:mode === "test"
-      ? "Falta configurar META_WHATSAPP_TEST_ACCESS_TOKEN, META_WHATSAPP_TEST_PHONE_NUMBER_ID o META_GRAPH_API_VERSION."
-      : "Falta configurar META_WHATSAPP_ACCESS_TOKEN, META_WHATSAPP_PHONE_NUMBER_ID o META_GRAPH_API_VERSION."});
-    if(mode === "business" && (!templateName || templateName.toLowerCase() === "hello_world")) {
-      return res.status(503).json({error:"Configura META_WHATSAPP_TEST_TEMPLATE con el nombre de una plantilla aprobada para tu número de WhatsApp Business. hello_world solo se permite en modo test con el número público de pruebas de Meta."});
-    }
-    if(mode === "test" && templateName.toLowerCase() !== "hello_world") {
-      return res.status(503).json({error:"En modo test de Meta utiliza la plantilla hello_world. Para tu número Business, cambia META_WHATSAPP_MODE a business y configura una plantilla aprobada."});
-    }
-
-    let parameters:string[]=[];
-    const rawParameters=process.env.META_WHATSAPP_TEST_TEMPLATE_PARAMETERS;
-    if(rawParameters) {
-      let parsed:any;
-      try { parsed=JSON.parse(rawParameters); }
-      catch { return res.status(503).json({error:"META_WHATSAPP_TEST_TEMPLATE_PARAMETERS debe ser un array JSON de textos."}); }
-      if(!Array.isArray(parsed) || parsed.some((value:any)=>typeof value!=="string") || parsed.length>10) {
-        return res.status(503).json({error:"META_WHATSAPP_TEST_TEMPLATE_PARAMETERS debe ser un array JSON de hasta 10 textos."});
-      }
-      parameters=parsed;
-    }
-
-    const template:any={name:templateName,language:{code:languageCode}};
-    if(parameters.length) template.components=[{type:"body",parameters:parameters.map((value)=>({type:"text",text:value}))}];
-    const response=await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`,{
-      method:"POST",
-      headers:{authorization:`Bearer ${token}`,"content-type":"application/json"},
-      body:JSON.stringify({messaging_product:"whatsapp",to:phoneNumber,type:"template",template}),
-    });
-    const data=await response.json() as any;
-    if(!response.ok) {
-      const metaError=data.error||{};
-      const detail=metaError.message||"WhatsApp send failed";
-      const code=metaError.code ? ` (Meta ${metaError.code}${metaError.error_subcode ? `/${metaError.error_subcode}` : ""})` : "";
-      return res.status(502).json({error:detail+code,metaError:{type:metaError.type||null,code:metaError.code||null,errorSubcode:metaError.error_subcode||null,fbtraceId:metaError.fbtrace_id||null}});
-    }
-    const messageId=String(data.messages?.[0]?.id||"");
-    if(!messageId) return res.status(502).json({error:"Meta aceptó la solicitud pero no devolvió un identificador de mensaje."});
-    await ensureWhatsAppMessageTrackingTable();
-    await pool.query(`INSERT INTO whatsapp_message_tracking
-      (provider_message_id,message_type,recipient_phone,status,template_name,template_language)
-      VALUES($1,'test',$2,'accepted',$3,$4)
-      ON CONFLICT(provider_message_id) DO UPDATE SET
-        message_type='test',recipient_phone=EXCLUDED.recipient_phone,
-        template_name=EXCLUDED.template_name,template_language=EXCLUDED.template_language,updated_at=now()`,
-      [messageId,phoneNumber,templateName,languageCode]);
-    return res.json({ok:true,messageId,templateName,languageCode,status:"accepted"});
-  } catch(error) {return res.status(500).json({error:(error as Error).message});}
-});
-
-async function runWhatsAppOutbox() {
-  const sender=getWhatsAppSenderConfig();
-  const {token,phoneNumberId:phoneId,apiVersion:version,languageCode}=sender;
-  const claimed=await pool.query("WITH picked AS (SELECT id FROM whatsapp_notification_outbox WHERE (status='pending' OR (status='sending' AND claimed_at<now()-interval '10 minutes')) AND next_attempt_at<=now() AND attempts<5 ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE whatsapp_notification_outbox o SET status='sending',claimed_at=now(),attempts=o.attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*");
-  const results=[];
-  for(const item of claimed.rows){
-    const recipient=await pool.query("SELECT phone_number FROM whatsapp_notification_recipients WHERE id=$1 AND enabled=true AND consent_confirmed=true",[item.recipient_id]);
-    if(!recipient.rows[0]){await pool.query("UPDATE whatsapp_notification_outbox SET status='failed',last_error='Recipient disabled or deleted' WHERE id=$1",[item.id]);continue;}
-    const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to:recipient.rows[0].phone_number,type:"template",template:{name:item.template_name,language:{code:languageCode},components:[{type:"body",parameters:(item.template_parameters||[]).map((value:string)=>({type:"text",text:String(value)}))}]}})});
-    const data=await response.json() as any;
-    if(response.ok){
-      const messageId=String(data.messages?.[0]?.id||"");
-      await pool.query("UPDATE whatsapp_notification_outbox SET status='sent',provider_message_id=$1,sent_at=now(),last_error=NULL WHERE id=$2",[messageId,item.id]);
-      if(messageId){
-        await ensureWhatsAppMessageTrackingTable();
-        await pool.query(`INSERT INTO whatsapp_message_tracking(provider_message_id,message_type,recipient_phone,status,template_name,template_language)
-          VALUES($1,'notification',$2,'sent',$3,$4)
-          ON CONFLICT(provider_message_id) DO UPDATE SET message_type='notification',recipient_phone=EXCLUDED.recipient_phone,status='sent',updated_at=now()`,
-          [messageId,recipient.rows[0].phone_number,item.template_name,languageCode]);
-      }
-      results.push({id:item.id,status:"sent"});
-    }
-    else {const delay=Math.min(60,2**Number(item.attempts));await pool.query("UPDATE whatsapp_notification_outbox SET status=$1,last_error=$2,next_attempt_at=now()+($3 || ' minutes')::interval WHERE id=$4",[Number(item.attempts)>=5?"failed":"pending",data.error?.message||"WhatsApp error",String(delay),item.id]);results.push({id:item.id,status:"failed"});}
-  }
-  return {processed:results.length,results};
-}
-
 async function renewOutlookSubscriptions() {
   const expiring=await pool.query("SELECT * FROM reservation_email_subscriptions WHERE status='active' AND expires_at<now()+interval '24 hours'");
   const token=expiring.rows.length?await graphToken():null;
@@ -737,13 +505,8 @@ integrationsPublicRouter.get("/integrations/cron",async(req,res)=>{
     const renewals=await renewOutlookSubscriptions();
     const delta=await reconcileOutlookDelta();
     const outlook=await processOutlookJobs();
-    const whatsapp=await runWhatsAppOutbox();
-    return res.json({renewals,delta,outlook,whatsapp});
+    return res.json({renewals,delta,outlook});
   }catch(error){return res.status(500).json({error:(error as Error).message});}
-});
-
-router.post("/integrations/whatsapp/outbox/run",async (_req,res)=>{
-  try{res.json(await runWhatsAppOutbox());}  catch(error){res.status(500).json({error:(error as Error).message});}
 });
 
 export default router;
