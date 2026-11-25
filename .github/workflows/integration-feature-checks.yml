@@ -3,7 +3,7 @@ name: Feature branch build checks
 on:
   push:
     branches:
-      - feat/outlook-reservations-whatsapp
+      - feat/web-push-notifications
   pull_request:
     branches:
       - master
