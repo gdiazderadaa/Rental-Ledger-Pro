@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Settings as SettingsIcon, Plus, Edit2, Trash2 } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
 import { IntegrationSettings } from "@/components/IntegrationSettings";
+import { PushNotificationSettings } from "@/components/PushNotificationSettings";
 
 const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -199,6 +200,7 @@ export default function Settings() {
 
       <div className="max-w-2xl space-y-6">
         <IntegrationSettings />
+        <PushNotificationSettings />
         <Card className="shadow-sm">
           <CardHeader className="bg-muted/30 border-b pb-4">
             <CardTitle className="flex items-center gap-2 text-base">Comisiones de plataformas</CardTitle>
