@@ -5,11 +5,5 @@
       "source": "/(.*)",
       "destination": "/api/index.ts"
     }
-  ],
-  "crons": [
-    {
-      "path": "/api/integrations/cron",
-      "schedule": "*/5 * * * *"
-    }
   ]
 }
