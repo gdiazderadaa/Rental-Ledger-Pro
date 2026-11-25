@@ -20,11 +20,11 @@ await pool.query("UPDATE push_notification_devices SET last_seen_at=now() WHERE 
 pushPublicRouter.get("/push/public-key",(_q,s)=>{try{s.set("Cache-Control","no-store").json({publicKey:keys().pub,appName});}catch(e){s.status(503).json({error:(e as Error).message});}});
 pushPublicRouter.post("/push/enroll",async(q,s)=>{try{const token=String(q.body?.token||""),name=String(q.body?.deviceName||"").trim().slice(0,80),sub=q.body?.subscription;
 if(!token||!name||!sub?.endpoint||!sub?.keys?.p256dh||!sub?.keys?.auth||!String(sub.endpoint).startsWith("https://"))return s.status(400).json({error:"Invitación, nombre y suscripción válidos son obligatorios."});
-const inv=await pool.query("SELECT id FROM push_enrollment_invites WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() LIMIT 1",[hash(token)]);
+const inv=await pool.query("UPDATE push_enrollment_invites SET used_at=now() WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now() RETURNING id",[hash(token)]);
 if(!inv.rows[0])return s.status(410).json({error:"Invitación caducada o utilizada. Solicita otra a administración."});
 await pool.query(`INSERT INTO push_notification_devices(display_name,endpoint,p256dh,auth) VALUES($1,$2,$3,$4)
 ON CONFLICT(endpoint) DO UPDATE SET display_name=EXCLUDED.display_name,p256dh=EXCLUDED.p256dh,auth=EXCLUDED.auth,enabled=true,last_seen_at=now()`,[name,sub.endpoint,sub.keys.p256dh,sub.keys.auth]);
-await pool.query("UPDATE push_enrollment_invites SET used_at=now() WHERE id=$1",[inv.rows[0].id]);s.status(201).json({ok:true,appName});
+s.status(201).json({ok:true,appName});
 }catch(e){s.status(500).json({error:(e as Error).message});}});
 pushAdminRouter.get("/push/devices",async(_q,s)=>{const x=await pool.query("SELECT id,display_name,enabled,notify_new,notify_modified,notify_cancelled,created_at,last_seen_at FROM push_notification_devices ORDER BY created_at DESC");s.json(x.rows);});
 pushAdminRouter.post("/push/invitations",async(_q,s)=>{try{const token=randomBytes(32).toString("base64url"),expires=new Date(Date.now()+86400000),base=(process.env.WEB_APP_URL||"").replace(/\/$/,"");if(!base)return s.status(503).json({error:"WEB_APP_URL no configurada."});
