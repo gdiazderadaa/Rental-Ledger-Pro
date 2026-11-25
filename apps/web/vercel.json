@@ -2,6 +2,10 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/push-setup",
+      "destination": "/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/"
     }
