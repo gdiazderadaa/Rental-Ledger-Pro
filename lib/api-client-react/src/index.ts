@@ -139,11 +139,29 @@ export function setOnAuthRequired(callback: () => void) {
   onAuthRequired = callback;
 }
 
+function getCurrentAuthCredentials() {
+  if (authCredentials) return authCredentials;
+  // React context effects may not have run yet when the first query starts.
+  // Read the persisted login lazily to avoid an unauthenticated startup request.
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const stored = localStorage.getItem("auth_credentials");
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    if (typeof parsed?.username !== "string" || typeof parsed?.password !== "string") return null;
+    authCredentials = parsed;
+    return authCredentials;
+  } catch {
+    return null;
+  }
+}
+
 async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(options?.headers as Record<string, string> || {}) };
+  const credentials = getCurrentAuthCredentials();
 
-  if (authCredentials) {
-    const encoded = btoa(`${authCredentials.username}:${authCredentials.password}`);
+  if (credentials) {
+    const encoded = btoa(`${credentials.username}:${credentials.password}`);
     headers["Authorization"] = `Basic ${encoded}`;
   }
 
