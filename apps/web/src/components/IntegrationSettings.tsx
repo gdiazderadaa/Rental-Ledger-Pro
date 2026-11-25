@@ -9,7 +9,7 @@ const updateReviewField=(id:number,key:string,value:any)=>setReviewItems(v=>v.ma
 const reprocessReview=async(item:any)=>{const p=item.parsed_payload||{};setBusy(true);try{const r=await authFetch(API+"/api/integrations/gmail/review/"+item.id+"/reprocess",{method:"POST",body:JSON.stringify({externalReservationId:p.externalReservationId,guestName:p.guestName,checkIn:p.checkIn,checkOut:p.checkOut,guestPaidAmount:p.guestPaidAmount,guestsCount:p.guestsCount,childrenCount:p.childrenCount,babiesCount:p.babiesCount})}),d=await r.json();if(!r.ok)throw Error(d.error||"No se pudo procesar");setMessage("Reserva importada correctamente.");await load();}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}};
 const ignoreReview=async(id:number)=>{const r=await authFetch(API+"/api/integrations/gmail/review/"+id+"/ignore",{method:"POST"});if(r.ok)setReviewItems(v=>v.filter(x=>x.id!==id));};
   return <Card className="shadow-sm">
-    <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de Gmail y WhatsApp</CardTitle></CardHeader>
+    <CardHeader className="bg-muted/30 border-b pb-4"><CardTitle className="text-base">Integración de Gmail</CardTitle></CardHeader>
     <CardContent className="p-6 space-y-6">
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
