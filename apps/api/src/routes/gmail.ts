@@ -116,11 +116,17 @@ router.get("/integrations/gmail/status", async (_req,res) => {
   try {
     const token = await gmailAccessToken();
     const profile = await gmailFetch("/profile", token);
-    const sync = await pool.query("SELECT updated_at FROM gmail_oauth_tokens WHERE id=1");
-    res.json({ connected: true, mailbox: profile.emailAddress || null, lastSyncAt: sync.rows[0]?.updated_at || null });
+    const sync = await pool.query("SELECT last_success_at,last_attempt_at,last_error FROM gmail_sync_state WHERE id=1").catch(()=>({rows:[]}));
+    res.json({ connected: true, mailbox: profile.emailAddress || null, lastSyncAt: sync.rows[0]?.last_success_at || null, lastAttemptAt: sync.rows[0]?.last_attempt_at || null, lastError: sync.rows[0]?.last_error || null });
   } catch {
     res.json({ connected: false, mailbox: null, lastSyncAt: null });
   }
+});
+
+
+router.get("/integrations/gmail/history", async (_req,res) => {
+  const result = await pool.query("SELECT id,platform,external_reservation_id,event_type,received_at,subject,sender,status,error FROM reservation_email_messages WHERE provider_message_id LIKE 'gmail:%' ORDER BY received_at DESC LIMIT 100");
+  res.json(result.rows);
 });
 
 router.get("/integrations/gmail/review", async (_req,res) => {
@@ -444,6 +450,11 @@ async function runAutomaticGmailSync() {
   await pool.query("INSERT INTO gmail_sync_state(id,last_success_at,last_attempt_at,last_error) VALUES(1,now(),now(),NULL) ON CONFLICT(id) DO UPDATE SET last_success_at=now(),last_attempt_at=now(),last_error=NULL,updated_at=now()");
   return { scanned:items.length, imported:result.imported||0, review:result.review||0, duplicates:result.duplicates||0 };
 }
+
+router.post("/integrations/gmail/sync", async (_req,res) => {
+  try { return res.json({ provider:"gmail", ...(await runAutomaticGmailSync()), status:"ok" }); }
+  catch(error) { return res.status(500).json({error:(error as Error).message}); }
+});
 
 gmailPublicRouter.get("/integrations/cron", async (req,res) => {
   const secret = process.env.CRON_SECRET || "";
