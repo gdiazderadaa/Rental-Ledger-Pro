@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createHash, randomBytes } from "node:crypto";
-import { createDecipheriv } from "node:crypto";
+import { createDecipheriv, timingSafeEqual } from "node:crypto";
 import { pool } from "@workspace/db";
 import { accountingDateForReservation, calculateReceivedAmount, calculateReservationAmounts, autoCreateCleaning } from "./reservations";
 import { getCleaningCostFromDB } from "../lib/pricing";
@@ -8,6 +8,7 @@ import { parseGmailMessage } from "../lib/gmail-parser.js";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 
 const router = Router();
+export const gmailPublicRouter = Router();
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -406,6 +407,65 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
     }
     res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled","linked"].includes(x.status)).length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
+});
+
+
+async function runAutomaticGmailSync() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
+    id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    last_success_at timestamptz,
+    last_attempt_at timestamptz,
+    last_error text,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`);
+  const state = await pool.query("SELECT * FROM gmail_sync_state WHERE id=1");
+  const lastSuccess = state.rows[0]?.last_success_at ? new Date(state.rows[0].last_success_at) : new Date(Date.now()-48*60*60*1000);
+  const fromDate = new Date(lastSuccess.getTime()-24*60*60*1000);
+  const from = fromDate.toISOString().slice(0,10);
+  const to = new Date().toISOString().slice(0,10);
+  await pool.query("INSERT INTO gmail_sync_state(id,last_attempt_at,last_error) VALUES(1,now(),NULL) ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=NULL,updated_at=now()");
+  const items = await listGmailMessages(from,to);
+  const ids = items.map(({message}:any)=>String(message.id));
+  let result:any = { imported:0, review:0, duplicates:0, outcomes:[] };
+  if (ids.length) {
+    if (process.env.INTEGRATION_IMPORT_ENABLED !== "true") throw new Error("La importación automática está desactivada: activa INTEGRATION_IMPORT_ENABLED en Preview.");
+    const layer = (router as any).stack.find((entry:any)=>entry.route?.path === "/integrations/gmail/manual/import");
+    const handler = layer?.route?.stack?.find((entry:any)=>entry.method === "post")?.handle;
+    if (!handler) throw new Error("No se encontró el procesador de importación Gmail.");
+    let responseBody:any, statusCode = 200;
+    const fakeResponse = {
+      status(code:number) { statusCode=code; return this; },
+      json(body:any) { responseBody=body; return this; },
+    };
+    await handler({ body:{ from,to,messageIds:ids } },fakeResponse);
+    if (statusCode >= 400) throw new Error(responseBody?.error || "Falló el procesamiento automático de Gmail.");
+    result = responseBody || result;
+  }
+  await pool.query("INSERT INTO gmail_sync_state(id,last_success_at,last_attempt_at,last_error) VALUES(1,now(),now(),NULL) ON CONFLICT(id) DO UPDATE SET last_success_at=now(),last_attempt_at=now(),last_error=NULL,updated_at=now()");
+  return { scanned:items.length, imported:result.imported||0, review:result.review||0, duplicates:result.duplicates||0 };
+}
+
+gmailPublicRouter.get("/integrations/cron", async (req,res) => {
+  const secret = process.env.CRON_SECRET || "";
+  const authorization = String(req.headers.authorization || "");
+  const expected = "Bearer " + secret;
+  const a=Buffer.from(authorization), b=Buffer.from(expected);
+  if (!secret || a.length !== b.length || !timingSafeEqual(a,b)) return res.sendStatus(401);
+  try {
+    const sync = await runAutomaticGmailSync();
+    return res.json({ provider:"gmail", ...sync, status:"ok" });
+  } catch(error) {
+    const message=(error as Error).message;
+    await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
+      id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      last_success_at timestamptz,
+      last_attempt_at timestamptz,
+      last_error text,
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    await pool.query("INSERT INTO gmail_sync_state(id,last_attempt_at,last_error) VALUES(1,now(),$1) ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=EXCLUDED.last_error,updated_at=now()",[message]);
+    return res.status(500).json({error:message});
+  }
 });
 
 export default router;
