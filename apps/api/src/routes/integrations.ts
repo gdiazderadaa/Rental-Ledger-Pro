@@ -530,6 +530,19 @@ router.get("/integrations/whatsapp/status", async (_req,res) => {
   });
 });
 
+router.get("/integrations/whatsapp/outbox",async (_req,res)=>{
+  try{
+    const rows=await pool.query(`SELECT o.id,o.reservation_id,o.event_type,o.event_version,o.template_name,
+      o.provider_message_id,o.status,o.attempts,o.next_attempt_at,o.last_error,o.created_at,o.sent_at,
+      r.display_name AS recipient_name,r.phone_number
+      FROM whatsapp_notification_outbox o
+      LEFT JOIN whatsapp_notification_recipients r ON r.id=o.recipient_id
+      ORDER BY o.created_at DESC,o.id DESC LIMIT 100`);
+    const counts=await pool.query(`SELECT status,count(*)::int AS count FROM whatsapp_notification_outbox GROUP BY status`);
+    return res.json({items:rows.rows,counts:counts.rows});
+  }catch(error){return res.status(500).json({error:(error as Error).message});}
+});
+
 router.get("/integrations/whatsapp/test/:messageId",async (req,res)=>{
   res.set("Cache-Control","no-store, no-cache, must-revalidate, proxy-revalidate").set("Pragma","no-cache").set("Expires","0");
   try {
