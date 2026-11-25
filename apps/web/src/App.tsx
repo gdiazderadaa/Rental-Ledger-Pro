@@ -12,6 +12,7 @@ import Cleanings from "./pages/Cleanings";
 import Forecast from "./pages/Forecast";
 import Gastos from "./pages/Gastos";
 import Settings from "./pages/Settings";
+import PushSetup from "./pages/PushSetup";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/forecast" component={Forecast} />
       <Route path="/gastos" component={Gastos} />
       <Route path="/settings" component={Settings} />
+      <Route path="/push-setup" component={PushSetup} />
       {/* Fallback to summary / root on unknown paths */}
       <Route component={NotFound} />
     </Switch>
