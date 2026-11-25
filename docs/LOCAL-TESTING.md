@@ -1,82 +1,57 @@
-# Local integration testing
+# Pruebas locales — notificaciones push San Ignacio 2
 
-> Use a disposable local/test PostgreSQL database and test provider accounts. Do not point this script at production.
+Usa una base de datos PostgreSQL y despliegues de prueba separados de producción.
 
-## 1. Get the branch
+## 1. Configurar API
 
-```bash
-git fetch origin
-git checkout feat/outlook-reservations-whatsapp
-pnpm install
+Copia `apps/api/.env.integrations.example` y configura `DATABASE_URL`, `AUTH_USER`, `AUTH_PASSWORD`, `WEB_APP_URL` y las credenciales Microsoft necesarias para Outlook.
+
+Genera claves VAPID P-256:
+
+```sh
+node -e "const {createECDH}=require('node:crypto');const e=createECDH('prime256v1');e.generateKeys();console.log('WEB_PUSH_VAPID_PUBLIC_KEY='+e.getPublicKey().toString('base64url'));console.log('WEB_PUSH_VAPID_PRIVATE_KEY='+e.getPrivateKey().toString('base64url'))"
 ```
 
-## 2. Configure local environment
+Guarda ambas claves en el entorno de la API. No publiques la clave privada. Configura también `WEB_PUSH_SUBJECT=mailto:tu-correo@dominio.es`.
 
-Copy `apps/api/.env.integrations.example` into the repository-root `.env` and add the application's normal database variables (`DATABASE_URL` and required DB SSL variables).
+## 2. Aplicar migraciones
 
-```env
-INTEGRATION_IMPORT_ENABLED=true
-INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false
-```
-
-Set `MS_REDIRECT_URI=http://localhost:3000/api/integrations/outlook/callback`, `WEB_APP_URL=http://localhost:5173`, and generate `MS_TOKEN_ENCRYPTION_KEY` with `openssl rand -base64 32`.
-
-## 3. Create a disposable database and apply migrations
-
-```bash
+```sh
 bash apps/api/scripts/apply-integration-migrations.sh
 ```
 
-The script first reconciles quarterly recurring-expense support, missing reservation baseline columns, and the missing `platform_commission_config` table idempotently, then applies the four integration migrations. The database must already contain the application's base schema, including `reservations`, `guest_paid_amount`, and the expense-management tables. Never use this script against production.
+El script aplica las migraciones de integración, incluida `20261126_web_push_notifications.sql`. No lo ejecutes contra producción durante las pruebas.
 
-## 4. Start the app
+## 3. Arrancar la aplicación
 
-Terminal 1:
-
-```bash
+```sh
+pnpm install
 pnpm --filter api dev
-```
-
-Terminal 2: set `VITE_API_BASE_URL=http://localhost:3000` in the web app's local environment, then:
-
-```bash
 pnpm --filter web dev
 ```
 
-Open `http://localhost:5173`.
+Configura `VITE_API_BASE_URL` para que la web llegue a la API. Para notificaciones reales, prueba con HTTPS; los service workers y Web Push requieren un contexto seguro (localhost es válido en desarrollo).
 
-## 5. Expose the API for provider webhooks
+## 4. Registrar un dispositivo
 
-Microsoft Graph and Meta cannot call localhost. Start an HTTPS tunnel to port 3000 (Cloudflare Tunnel or ngrok), set `API_PUBLIC_URL` to that HTTPS origin in the API environment, and restart the API. Keep the OAuth redirect URI on localhost for local browser login.
+1. Abre Ajustes → Notificaciones push · San Ignacio 2.
+2. Genera una invitación y abre el enlace desde el móvil que recibirá los avisos.
+3. Introduce el nombre del dispositivo y concede permiso.
+4. Comprueba que aparece en la lista de dispositivos de administración.
+5. Pulsa «Enviar prueba» y verifica la notificación.
 
-## 6. Connect Outlook and test parsing
+En iPhone/iPad con iOS 16.4 o posterior, primero añade la PWA a la pantalla de inicio y ábrela desde su icono. No basta con mantener Safari abierto.
 
-Create a Microsoft Entra app with delegated `Mail.Read`, `offline_access`, and `User.Read` permissions. Add the exact local redirect URI. Set `MS_CLIENT_ID` and `MS_CLIENT_SECRET`, then connect Outlook in Settings.
+## 5. Comprobar eventos y navegación
 
-Recommended checks:
+- Crea una reserva: debe llegar «Nueva reserva».
+- Modifica una reserva: debe llegar «Reserva modificada».
+- Cancela una reserva: debe llegar «Reserva cancelada».
+- Pulsa cada notificación: debe abrir la PWA en la reserva correspondiente.
+- Repite con la PWA ya abierta y cerrada.
+- Desactiva un dispositivo y confirma que deja de recibir avisos.
+- Desactiva individualmente cada tipo de evento y comprueba sus preferencias.
 
-- Airbnb confirmation: parser must use `Guest paid → Total (EUR)`, not `Host payout`.
-- Airbnb update without changed itinerary/price: must enter review.
-- Booking.com `New booking request`: must remain review/pending evidence; it must not create a reservation or notification.
-- Booking.com confirmation: link to a unique pending request by check-in; if guest name, checkout or guest-paid total are missing, complete them in the review editor and reprocess.
-- Vrbo Spanish confirmation: verify code `HA-...`, date range, guest/children count and `Total del pago del viajero`; do not use `Importe de la reserva` or `Pago estimado`.
-- Verify an exact-match manual reservation is linked instead of duplicated.
-- Verify changing checkout updates an existing linked cleaning date while preserving custom price and payment state.
+## 6. Importación de correos
 
-Review entries with an external reservation ID can be corrected in Settings and reprocessed. This path intentionally does not send historical WhatsApp notifications.
-
-## 7. Configure WhatsApp test mode
-
-Create a separate Meta app with WhatsApp Cloud API. Set app secret, verify token, access token, phone-number ID and Graph API version. Configure webhook URL as `API_PUBLIC_URL + /api/integrations/whatsapp/webhook` and subscribe to message status updates.
-
-Create approved templates `reservation_new`, `reservation_modified`, and `reservation_cancelled`, each with five body placeholders: guest name, check-in, check-out, guest-paid total and booking reference. Add a test recipient in Settings and confirm opt-in before sending the `hello_world` test.
-
-## 8. Run the worker locally
-
-Vercel Cron does not run on a local process. Trigger the worker manually:
-
-```bash
-curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/integrations/cron
-```
-
-Keep `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` while validating historical import. Live notifications require explicit consent and approved Meta templates.
+La importación de Gmail/Outlook se conserva. Los eventos de Outlook procesados automáticamente emiten notificaciones. La importación histórica manual mantiene `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=false` por defecto para evitar avisos retroactivos; actívalo solo en una prueba controlada.
