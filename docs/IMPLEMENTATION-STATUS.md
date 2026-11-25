@@ -1,25 +1,51 @@
-# Estado de implementación — San Ignacio 2 Web Push
+# Estado de implementación — San Ignacio 2
 
-Esta rama sustituye las notificaciones WhatsApp por notificaciones push de navegador/PWA. La importación de reservas desde Gmail y Outlook se conserva.
+La rama utiliza exclusivamente Gmail para detectar correos de Airbnb, Booking.com y Vrbo. Outlook/ Microsoft Graph ya no forma parte del runtime ni de la navegación.
 
-## Incluido en el código
+## Importaciones
 
-- PWA identificada como **San Ignacio 2**, con manifest y Service Worker.
-- Suscripción Web Push mediante VAPID y almacenamiento de dispositivos en PostgreSQL.
-- Invitaciones de registro de un solo uso, con caducidad de 24 horas. Los destinatarios no necesitan usuario ni acceso a la aplicación.
-- Administración de dispositivos desde Ajustes: activar/desactivar, elegir nuevas reservas, modificaciones y cancelaciones, enviar prueba y eliminar.
-- Notificaciones emitidas al crear reservas manualmente y al actualizar/cancelar reservas.
-- La pulsación de una notificación abre la PWA en la reserva correspondiente; si ya está abierta, navega esa ventana.
-- Eliminación de las rutas, plantillas, variables y panel de WhatsApp; se conserva la importación de Gmail/Outlook.
-- Migración SQL para tablas push y retirada de las antiguas tablas de WhatsApp.
+- Nueva sección **Importaciones** en la navegación principal.
+- Conexión OAuth de Gmail y estado de la cuenta.
+- Sincronización automática desde servidor, con deduplicación por ID de mensaje y por identidad de reserva.
+- Importación automática de mensajes completos; los correos incompletos, solicitudes Booking.com y cambios/cancelaciones ambiguos quedan en Pendientes.
+- Revisión manual: completar datos, crear/actualizar reserva o ignorar el correo.
+- Historial de mensajes procesados, pendientes e ignorados.
+- Sincronización manual y análisis/importación histórica.
 
-## Configuración pendiente antes de probar
+## Programación periódica
 
-1. Aplicar `lib/db/drizzle/20261126_web_push_notifications.sql` en la base de datos de pruebas.
-2. Configurar en la API `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY`, `WEB_PUSH_SUBJECT` y `WEB_APP_URL`. La generación de claves está documentada en README.md.
-3. Desplegar la rama en entornos Preview separados de producción.
-4. Generar invitaciones desde Ajustes y registrar los móviles. En iOS 16.4+, instalar la PWA en pantalla de inicio y abrirla desde el icono antes de autorizar notificaciones.
+El equipo Vercel está en plan Hobby, que no permite un Cron de Vercel cada cinco minutos. El endpoint queda protegido por `CRON_SECRET`:
 
-## Verificación pendiente
+`GET https://<API-PREVIEW>/api/integrations/cron`
 
-No se ha ejecutado todavía el build ni una prueba real contra los servicios push de Apple/Google desde este entorno. Deben completarse los checks de GitHub Actions, la prueba de envío en Android y la prueba en iOS instalado como PWA antes de considerar la integración lista para producción.
+Debe llamarse cada 5 minutos con la cabecera:
+
+`Authorization: Bearer <CRON_SECRET>`
+
+Configurar el programador externo para que apunte al alias Preview de la API, nunca al dominio Production. El endpoint puede probarse manualmente desde Importaciones con «Sincronizar ahora».
+
+## Variables necesarias en Preview (API)
+
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+- `GOOGLE_REDIRECT_URI` (debe coincidir exactamente con el callback autorizado en Google)
+- `GOOGLE_TOKEN_ENCRYPTION_KEY` (base64 de 32 bytes, estable)
+- `CRON_SECRET`
+- `INTEGRATION_IMPORT_ENABLED=true`
+- `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=true` si se quieren push al importar reservas
+
+Las tablas de Gmail se inicializan mediante migraciones y las tablas auxiliares de estado se crean de forma idempotente.
+
+## Conservación de datos
+
+Se retiran las rutas y el runtime de Outlook. No se borran automáticamente las antiguas tablas históricas de Microsoft ni los registros compartidos de mensajes: se conservan para evitar pérdida de datos. Las tablas compartidas siguen siendo utilizadas por Gmail.
+
+## Pruebas antes de producción
+
+- Conectar la cuenta Gmail de prueba.
+- Ejecutar «Sincronizar ahora» y confirmar que crea reservas completas y deja excepciones en Pendientes.
+- Verificar Booking.com request + confirmation y evitar vinculación ambigua.
+- Verificar duplicados, modificaciones y cancelaciones.
+- Configurar el programador externo y comprobar una ejecución real cada cinco minutos.
+- Verificar notificaciones push y deep links.
+- No promover a Production hasta validar correos reales de las tres plataformas.
