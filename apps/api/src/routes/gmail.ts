@@ -47,7 +47,7 @@ async function gmailAccessToken(): Promise<string> {
 async function gmailFetch(path: string, token: string) {
   const response = await fetch(GMAIL + path, { headers: { authorization: `Bearer ${token}` } });
   const data = await response.json() as any;
-  if (!response.ok) throw new Error(data.error?.message || `Gmail API error ${response.status}`);
+  if (!response.ok) { const error:any = new Error(data.error?.message || `Gmail API error ${response.status}`); error.status=response.status; throw error; }
   return data;
 }
 
@@ -76,6 +76,38 @@ async function listGmailMessages(from: string, to: string, platform?: string) {
     if (parsed && (!platform || parsed.platform === platform)) messages.push({ message, parsed });
   }
   return messages;
+}
+
+
+async function listGmailHistoryMessageIds(startHistoryId: string) {
+  const token = await gmailAccessToken();
+  const ids = new Set<string>();
+  let pageToken = "";
+  let latestHistoryId = startHistoryId;
+  do {
+    const params = new URLSearchParams({ startHistoryId, historyTypes: "messageAdded", maxResults: "500" });
+    if (pageToken) params.set("pageToken", pageToken);
+    const page = await gmailFetch(`/history?${params.toString()}`, token);
+    for (const entry of page.history || []) {
+      for (const added of entry.messagesAdded || []) {
+        if (added.message?.id) ids.add(String(added.message.id));
+      }
+    }
+    latestHistoryId = String(page.historyId || latestHistoryId);
+    pageToken = page.nextPageToken || "";
+  } while (pageToken);
+  return { ids: [...ids], historyId: latestHistoryId };
+}
+
+async function getParsedGmailMessagesByIds(ids: string[]) {
+  const token = await gmailAccessToken();
+  const result = [];
+  for (const id of ids) {
+    const message = await gmailFetch(`/messages/${encodeURIComponent(id)}?format=full`, token);
+    const parsed = parseGmailMessage(message);
+    if (parsed) result.push({ message, parsed });
+  }
+  return result;
 }
 
 async function persistGmailReview(message: any, payload: any, reason?: string) {
@@ -419,36 +451,67 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
 async function runAutomaticGmailSync() {
   await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
     id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    history_id text,
     last_success_at timestamptz,
     last_attempt_at timestamptz,
     last_error text,
     updated_at timestamptz NOT NULL DEFAULT now()
   )`);
-  const state = await pool.query("SELECT * FROM gmail_sync_state WHERE id=1");
-  const lastSuccess = state.rows[0]?.last_success_at ? new Date(state.rows[0].last_success_at) : new Date(Date.now()-48*60*60*1000);
-  const fromDate = new Date(lastSuccess.getTime()-24*60*60*1000);
-  const from = fromDate.toISOString().slice(0,10);
-  const to = new Date().toISOString().slice(0,10);
+  await pool.query("ALTER TABLE gmail_sync_state ADD COLUMN IF NOT EXISTS history_id text");
   await pool.query("INSERT INTO gmail_sync_state(id,last_attempt_at,last_error) VALUES(1,now(),NULL) ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=NULL,updated_at=now()");
-  const items = await listGmailMessages(from,to);
-  const ids = items.map(({message}:any)=>String(message.id));
-  let result:any = { imported:0, review:0, duplicates:0, outcomes:[] };
-  if (ids.length) {
+  const state = await pool.query("SELECT history_id FROM gmail_sync_state WHERE id=1");
+  const token = await gmailAccessToken();
+  const profile = await gmailFetch("/profile",token);
+  const currentHistoryId = String(profile.historyId || "");
+  if (!currentHistoryId) throw new Error("Gmail no devolvió un historyId válido.");
+
+  // First run establishes a baseline. Historical imports remain an explicit user action.
+  if (!state.rows[0]?.history_id) {
+    await pool.query("UPDATE gmail_sync_state SET history_id=$1,last_success_at=now(),last_error=NULL,updated_at=now() WHERE id=1",[currentHistoryId]);
+    return { scanned:0, imported:0, review:0, duplicates:0, baselineCreated:true };
+  }
+
+  let historyId = String(state.rows[0].history_id);
+  let ids: string[] = [];
+  try {
+    const delta = await listGmailHistoryMessageIds(historyId);
+    ids = delta.ids;
+    historyId = delta.historyId || currentHistoryId;
+  } catch (error) {
+    if ((error as any)?.status !== 404) throw error;
+    const from = new Date(Date.now()-48*60*60*1000).toISOString().slice(0,10);
+    const to = new Date().toISOString().slice(0,10);
+    const recent = await listGmailMessages(from,to);
+    ids = recent.map(({message}:any)=>String(message.id));
+    historyId = currentHistoryId;
+  }
+
+  const items = await getParsedGmailMessagesByIds(ids);
+  const recognizedIds = items.map(({message}:any)=>String(message.id));
+  const totals = { imported:0, review:0, duplicates:0 };
+  if (recognizedIds.length) {
     if (process.env.INTEGRATION_IMPORT_ENABLED !== "true") throw new Error("La importación automática está desactivada: activa INTEGRATION_IMPORT_ENABLED en Preview.");
+    const oldest = Math.min(...items.map(({message}:any)=>Number(message.internalDate || Date.now())));
+    const from = new Date(oldest-24*60*60*1000).toISOString().slice(0,10);
+    const to = new Date().toISOString().slice(0,10);
     const layer = (router as any).stack.find((entry:any)=>entry.route?.path === "/integrations/gmail/manual/import");
     const handler = layer?.route?.stack?.find((entry:any)=>entry.method === "post")?.handle;
     if (!handler) throw new Error("No se encontró el procesador de importación Gmail.");
-    let responseBody:any, statusCode = 200;
-    const fakeResponse = {
-      status(code:number) { statusCode=code; return this; },
-      json(body:any) { responseBody=body; return this; },
-    };
-    await handler({ body:{ from,to,messageIds:ids } },fakeResponse);
-    if (statusCode >= 400) throw new Error(responseBody?.error || "Falló el procesamiento automático de Gmail.");
-    result = responseBody || result;
+    for (let offset=0; offset<recognizedIds.length; offset+=200) {
+      let responseBody:any, statusCode=200;
+      const fakeResponse = {
+        status(code:number) { statusCode=code; return this; },
+        json(body:any) { responseBody=body; return this; },
+      };
+      await handler({body:{from,to,messageIds:recognizedIds.slice(offset,offset+200)}},fakeResponse);
+      if (statusCode>=400) throw new Error(responseBody?.error || "Falló el procesamiento automático de Gmail.");
+      totals.imported += responseBody?.imported || 0;
+      totals.review += responseBody?.review || 0;
+      totals.duplicates += responseBody?.duplicates || 0;
+    }
   }
-  await pool.query("INSERT INTO gmail_sync_state(id,last_success_at,last_attempt_at,last_error) VALUES(1,now(),now(),NULL) ON CONFLICT(id) DO UPDATE SET last_success_at=now(),last_attempt_at=now(),last_error=NULL,updated_at=now()");
-  return { scanned:items.length, imported:result.imported||0, review:result.review||0, duplicates:result.duplicates||0 };
+  await pool.query("UPDATE gmail_sync_state SET history_id=$1,last_success_at=now(),last_error=NULL,updated_at=now() WHERE id=1",[historyId]);
+  return { scanned:ids.length, imported:totals.imported, review:totals.review, duplicates:totals.duplicates, baselineCreated:false };
 }
 
 router.post("/integrations/gmail/sync", async (_req,res) => {

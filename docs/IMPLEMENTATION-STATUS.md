@@ -6,7 +6,7 @@ La rama utiliza exclusivamente Gmail para detectar correos de Airbnb, Booking.co
 
 - Nueva sección **Importaciones** en la navegación principal.
 - Conexión OAuth de Gmail y estado de la cuenta.
-- Sincronización automática desde servidor, con deduplicación por ID de mensaje y por identidad de reserva.
+- Sincronización incremental mediante Gmail History API, con recuperación limitada si Gmail expira el cursor y deduplicación por ID de mensaje y por identidad de reserva.
 - Importación automática de mensajes completos; los correos incompletos, solicitudes Booking.com y cambios/cancelaciones ambiguos quedan en Pendientes.
 - Revisión manual: completar datos, crear/actualizar reserva o ignorar el correo.
 - Historial de mensajes procesados, pendientes e ignorados.

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { authFetch } from "@/lib/auth-fetch";
-import { CheckCircle2, Clock3, AlertCircle, RefreshCw, Mail, History, Inbox } from "lucide-react";
+import { CheckCircle2, AlertCircle, RefreshCw, Mail } from "lucide-react";
 
 const API = ((import.meta.env as Record<string,string>).VITE_API_BASE_URL ?? "").replace(/\/$/,"");
 type Status = { connected:boolean; mailbox?:string|null; lastSyncAt?:string|null; lastAttemptAt?:string|null; lastError?:string|null };

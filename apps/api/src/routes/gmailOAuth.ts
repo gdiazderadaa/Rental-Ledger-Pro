@@ -157,9 +157,33 @@ router.get("/callback", async (req, res) => {
       [encrypted.ciphertext, encrypted.iv, encrypted.authTag, tokenData.scope ?? GMAIL_SCOPE],
     );
 
+
+    try {
+      const profileResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+        headers: { authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (profileResponse.ok) {
+        const profile = await profileResponse.json() as { historyId?: string };
+        if (profile.historyId) {
+          await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
+            id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+            history_id text,
+            last_success_at timestamptz,
+            last_attempt_at timestamptz,
+            last_error text,
+            updated_at timestamptz NOT NULL DEFAULT now()
+          )`);
+          await pool.query("ALTER TABLE gmail_sync_state ADD COLUMN IF NOT EXISTS history_id text");
+          await pool.query("INSERT INTO gmail_sync_state(id,history_id) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET history_id=EXCLUDED.history_id,updated_at=now()",[profile.historyId]);
+        }
+      }
+    } catch (profileError) {
+      console.warn("Could not initialize Gmail history cursor:", profileError instanceof Error ? profileError.message : "Unknown error");
+    }
+
     const frontend = process.env.GOOGLE_FRONTEND_URL;
     if (frontend) {
-      res.redirect(302, frontend.replace(/\/$/, "") + "/settings?gmail=connected");
+      res.redirect(302, frontend.replace(/\/$/, "") + "/imports?gmail=connected");
       return;
     }
     res.status(200).send("Gmail has been connected to Rental Ledger. You can close this window.");
