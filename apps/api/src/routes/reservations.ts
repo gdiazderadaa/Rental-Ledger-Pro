@@ -23,6 +23,7 @@ import {
 import { z } from "zod";
 import { getCleaningCostFromDB } from "../lib/pricing";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
+import { calculateReceivedAmountFromConfig } from "../lib/reservation-finances.mjs";
 
 const router: IRouter = Router();
 const DEFAULT_CLEANER_NAME = "Nevi";
@@ -199,7 +200,7 @@ const defaultPlatformCommissions = {
   vrbo: { commissionPercentage: 12, paymentFeePercentage: 0, commissionVatPercentage: 0 },
 };
 
-export async function calculateReceivedAmount(platform: string, guestPaidAmount: number) {
+export async function calculateReceivedAmount(platform: string, guestPaidAmount: number, guestServiceFee = 0) {
   if (platform === "own") return 0;
   if (platform === "private") return guestPaidAmount;
   if (!(platform in defaultPlatformCommissions)) return guestPaidAmount;
@@ -208,16 +209,17 @@ export async function calculateReceivedAmount(platform: string, guestPaidAmount:
     .from(platformCommissionConfigTable)
     .where(eq(platformCommissionConfigTable.platform, platform));
   const defaults = defaultPlatformCommissions[platform as keyof typeof defaultPlatformCommissions];
-  const commissionPercentage = Number(config?.commissionPercentage ?? defaults.commissionPercentage);
-  const paymentFeePercentage = Number(config?.paymentFeePercentage ?? defaults.paymentFeePercentage);
-  const commissionVatPercentage = Number(config?.commissionVatPercentage ?? defaults.commissionVatPercentage);
-  const commission = guestPaidAmount * commissionPercentage / 100;
-  const paymentFee = guestPaidAmount * paymentFeePercentage / 100;
-  const commissionVat = (commission + paymentFee) * commissionVatPercentage / 100;
-  const totalDeductions = Math.round(commission * 100) / 100
-    + Math.round(paymentFee * 100) / 100
-    + Math.round(commissionVat * 100) / 100;
-  return Math.round((guestPaidAmount - totalDeductions) * 100) / 100;
+  return calculateReceivedAmountFromConfig(
+    platform,
+    guestPaidAmount,
+    {
+      commissionPercentage: Number(config?.commissionPercentage ?? defaults.commissionPercentage),
+      paymentFeePercentage: Number(config?.paymentFeePercentage ?? defaults.paymentFeePercentage),
+      commissionVatPercentage: Number(config?.commissionVatPercentage ?? defaults.commissionVatPercentage),
+    },
+    guestServiceFee,
+  );
+
 }
 
 export async function autoCreateCleaning(reservationId: number, checkOut: string, nights: number) {
@@ -286,7 +288,7 @@ router.post("/reservations", async (req, res) => {
   const data = parsed.data;
   const nights = calcNights(data.checkIn, data.checkOut);
   const grossAmount = data.guestPaidAmount !== undefined
-    ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
+    ? await calculateReceivedAmount(data.platform, data.guestPaidAmount, data.guestServiceFee ?? 0)
     : data.grossAmount;
   const bookingDate = data.bookingDate ?? new Date().toISOString().slice(0, 10);
   const taxConfigs = await db.select().from(taxConfigTable);
