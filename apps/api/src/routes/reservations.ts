@@ -360,7 +360,7 @@ router.put("/reservations/:id", async (req, res) => {
   const nights = calcNights(data.checkIn, data.checkOut);
   const cancelled = status === "cancelled";
   const grossAmount = cancelled ? 0 : data.guestPaidAmount !== undefined
-    ? await calculateReceivedAmount(data.platform, data.guestPaidAmount)
+    ? await calculateReceivedAmount(data.platform, data.guestPaidAmount, data.guestServiceFee ?? 0)
     : data.grossAmount;
   const bookingDate = data.bookingDate ?? existing.bookingDate;
   const taxConfigs = await db.select().from(taxConfigTable);
