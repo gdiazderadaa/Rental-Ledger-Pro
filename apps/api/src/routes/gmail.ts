@@ -85,12 +85,18 @@ async function listGmailHistoryMessageIds(startHistoryId: string) {
   let pageToken = "";
   let latestHistoryId = startHistoryId;
   do {
-    const params = new URLSearchParams({ startHistoryId, historyTypes: "messageAdded", maxResults: "500" });
+    // Omit historyTypes to receive all history records, including label changes.
+    // Moving an existing message between folders/labels does not create messageAdded.
+    const params = new URLSearchParams({ startHistoryId, maxResults: "500" });
     if (pageToken) params.set("pageToken", pageToken);
     const page = await gmailFetch(`/history?${params.toString()}`, token);
     for (const entry of page.history || []) {
-      for (const added of entry.messagesAdded || []) {
-        if (added.message?.id) ids.add(String(added.message.id));
+      for (const change of [
+        ...(entry.messagesAdded || []),
+        ...(entry.labelsAdded || []),
+        ...(entry.labelsRemoved || []),
+      ]) {
+        if (change.message?.id) ids.add(String(change.message.id));
       }
     }
     latestHistoryId = String(page.historyId || latestHistoryId);
@@ -484,6 +490,17 @@ async function runAutomaticGmailSync() {
     const recent = await listGmailMessages(from,to);
     ids = recent.map(({message}:any)=>String(message.id));
     historyId = currentHistoryId;
+  }
+
+  // Optional Preview-only historical re-scan. Set GMAIL_SYNC_RESCAN_DAYS (e.g. 365)
+  // to include older reservation emails even when Gmail history has already advanced.
+  // Import remains idempotent because the processor checks Gmail message IDs and reservation IDs.
+  const rescanDays = Number.parseInt(process.env.GMAIL_SYNC_RESCAN_DAYS || "0", 10);
+  if (Number.isFinite(rescanDays) && rescanDays > 0) {
+    const from = new Date(Date.now() - Math.min(rescanDays, 3650) * 24 * 60 * 60 * 1000).toISOString().slice(0,10);
+    const to = new Date().toISOString().slice(0,10);
+    const recent = await listGmailMessages(from, to);
+    ids = [...new Set([...ids, ...recent.map(({message}:any)=>String(message.id))])];
   }
 
   const items = await getParsedGmailMessagesByIds(ids);
