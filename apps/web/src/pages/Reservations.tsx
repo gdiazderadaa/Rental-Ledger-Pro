@@ -19,6 +19,22 @@ const API_BASE = ((import.meta.env as Record<string, string>).VITE_API_BASE_URL 
 const CLEANING_COST_SHORT = 55;
 const CLEANING_COST_LONG = 75;
 
+interface PricingConfig {
+  effectiveFrom: string;
+  shortStayCost: number;
+  longStayCost: number;
+  nightsThreshold: number;
+}
+
+function getConfiguredCleaningCost(nights: number, checkoutDate: string, configs: PricingConfig[]) {
+  const config = configs
+    .filter((item) => item.effectiveFrom <= checkoutDate)
+    .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+
+  if (!config) return nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+  return nights < config.nightsThreshold ? config.shortStayCost : config.longStayCost;
+}
+
 const formSchema = z.object({
   platform: z.enum(["booking", "airbnb", "vrbo", "private", "own"]),
   status: z.enum(["active", "cancelled"]),
@@ -29,6 +45,10 @@ const formSchema = z.object({
   grossAmount: z.coerce.number().min(0),
   bookingGrossAmount: z.coerce.number().min(0).optional(),
   guestPaidAmount: z.preprocess(
+    (value) => value === "" || value == null ? undefined : value,
+    z.coerce.number().min(0).optional(),
+  ),
+  guestServiceFee: z.preprocess(
     (value) => value === "" || value == null ? undefined : value,
     z.coerce.number().min(0).optional(),
   ),
@@ -64,12 +84,15 @@ function calculateReceivedAmount(
   platform: Reservation["platform"],
   guestPaidAmount: number,
   commissionConfigs: PlatformCommissionConfig[],
+  guestServiceFee = 0,
 ) {
   if (platform === "own") return 0;
   if (platform === "private") return guestPaidAmount;
-  const commissionTotal = calculatePlatformCommissionBreakdown(platform, guestPaidAmount, commissionConfigs)
+  const serviceFee = platform === "vrbo" ? Math.max(0, guestServiceFee || 0) : 0;
+  const commissionBase = Math.max(0, guestPaidAmount - serviceFee);
+  const commissionTotal = calculatePlatformCommissionBreakdown(platform, commissionBase, commissionConfigs)
     .reduce((total, fee) => total + fee.amount, 0);
-  return Math.round((guestPaidAmount - commissionTotal) * 100) / 100;
+  return Math.round((guestPaidAmount - serviceFee - commissionTotal) * 100) / 100;
 }
 
 function calculatePlatformCommissionBreakdown(
@@ -83,7 +106,11 @@ function calculatePlatformCommissionBreakdown(
 
   const commission = guestPaidAmount * config.commissionPercentage / 100;
   const paymentFee = guestPaidAmount * config.paymentFeePercentage / 100;
-  const commissionVat = (commission + paymentFee) * config.commissionVatPercentage / 100;
+  const rawCommissionVat = (commission + paymentFee) * config.commissionVatPercentage / 100;
+  // Vrbo's displayed VAT on its commission is truncated to cents (e.g. 44.70 × 21% = 9.38).
+  const commissionVat = platform === "vrbo"
+    ? Math.floor(rawCommissionVat * 100 + 1e-8) / 100
+    : Math.round(rawCommissionVat * 100) / 100;
   return [
     ...(config.commissionPercentage > 0
       ? [{
@@ -936,6 +963,8 @@ export default function Reservations() {
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [formPlatform, setFormPlatform] = useState<Reservation["platform"]>("booking");
+  const [pricingConfigs, setPricingConfigs] = useState<PricingConfig[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [confirmingImport, setConfirmingImport] = useState(false);
@@ -971,6 +1000,7 @@ export default function Reservations() {
   const watchedPlatform = useWatch({ control, name: "platform" });
   const watchedGross = useWatch({ control, name: "grossAmount" });
   const watchedGuestPaid = useWatch({ control, name: "guestPaidAmount" });
+  const watchedGuestServiceFee = useWatch({ control, name: "guestServiceFee" });
   const watchedBookingDate = useWatch({ control, name: "bookingDate" });
   const watchedCleaningCost = useWatch({ control, name: "cleaningCost" });
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
@@ -990,6 +1020,19 @@ export default function Reservations() {
         const taxes: unknown = await res.json();
         if (!Array.isArray(taxes)) throw new Error("La respuesta de impuestos no es válida");
         if (active) setTaxConfigs(taxes as ReservationTaxConfig[]);
+      })
+      .catch((err) => console.error(err));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    authFetch(`${API_BASE}/api/settings/pricing`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`No se pudo cargar la configuración de limpieza (${res.status})`);
+        const configs: unknown = await res.json();
+        if (!Array.isArray(configs)) throw new Error("La respuesta de tarifas no es válida");
+        if (active) setPricingConfigs(configs as PricingConfig[]);
       })
       .catch((err) => console.error(err));
     return () => { active = false; };
@@ -1021,7 +1064,7 @@ export default function Reservations() {
 
   const guestPaidAmountProvided = hasGuestPaidAmount(watchedGuestPaid);
   const receivedAmountPreview = guestPaidAmountProvided
-    ? calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs)
+    ? calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs, Number(watchedGuestServiceFee) || 0)
     : Number(watchedGross) || 0;
 
   useEffect(() => {
@@ -1030,10 +1073,10 @@ export default function Reservations() {
     } else if (guestPaidAmountProvided) {
       setValue(
         "grossAmount",
-        calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs),
+        calculateReceivedAmount(watchedPlatform, parseLocalizedNumber(watchedGuestPaid) || 0, platformCommissionConfigs, Number(watchedGuestServiceFee) || 0),
       );
     }
-  }, [watchedPlatform, watchedGuestPaid, guestPaidAmountProvided, platformCommissionConfigs, setValue]);
+  }, [watchedPlatform, watchedGuestPaid, watchedGuestServiceFee, guestPaidAmountProvided, platformCommissionConfigs, setValue]);
 
   useEffect(() => {
     const guestPaid = getGuestPaidTaxBase(watchedGuestPaid, watchedGross);
@@ -1055,14 +1098,14 @@ export default function Reservations() {
       if (checkOutDate > today) {
         const checkInDate = new Date(`${watchedCheckIn}T00:00:00Z`);
         const nights = Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)));
-        const defaultCost = nights < LONG_STAY_THRESHOLD ? CLEANING_COST_SHORT : CLEANING_COST_LONG;
+        const defaultCost = getConfiguredCleaningCost(nights, watchedCheckOut, pricingConfigs);
         // Only update if it's a new reservation or the cost looks like a default value
         if (!editingId) {
           setValue("cleaningCost", defaultCost);
         }
       }
     }
-  }, [watchedCheckIn, watchedCheckOut, editingId, setValue]);
+  }, [watchedCheckIn, watchedCheckOut, editingId, pricingConfigs, setValue]);
 
   useEffect(() => {
     if (watchedPlatform === "own") {
@@ -1073,9 +1116,11 @@ export default function Reservations() {
 
   const openCreate = () => {
     setEditingId(null);
+    setFormPlatform("booking");
     setSaveError(null);
     reset({
       platform: "booking",
+      status: "active",
       grossAmount: 0,
       platformFee: 0,
       cleaningCost: 0,
@@ -1083,6 +1128,7 @@ export default function Reservations() {
       childrenCount: 0,
       babiesCount: 0,
       guestPaidAmount: undefined,
+      guestServiceFee: undefined,
       needsCrib: false,
       needsHighChair: false,
       needsBabyBath: false,
@@ -1097,6 +1143,7 @@ export default function Reservations() {
 
   const openEdit = (res: Reservation) => {
     setEditingId(res.id);
+    setFormPlatform(res.platform);
     setSaveError(null);
     reset({
       platform: res.platform,
@@ -1108,6 +1155,7 @@ export default function Reservations() {
       grossAmount: res.grossAmount,
       bookingGrossAmount: res.bookingGrossAmount,
       guestPaidAmount: res.guestPaidAmount,
+      guestServiceFee: res.guestServiceFee,
       platformFee: res.platformFee,
       cleaningCost: res.cleaningCost,
       guestsCount: res.guestsCount,
@@ -1139,8 +1187,9 @@ export default function Reservations() {
     }
     const reservationData = {
       ...data,
+      guestServiceFee: data.platform === "vrbo" ? data.guestServiceFee : undefined,
       grossAmount: data.status === "cancelled" ? 0 : data.guestPaidAmount !== undefined
-        ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs)
+        ? calculateReceivedAmount(data.platform, data.guestPaidAmount, platformCommissionConfigs, Number(data.guestServiceFee) || 0)
         : data.grossAmount,
     };
     const callbacks = {
@@ -1386,13 +1435,23 @@ export default function Reservations() {
       ]
     : [];
   const totalEstimatedTaxes = estimatedTaxes.reduce((total, tax) => total + tax.amount, 0);
+  const commissionCalculationBase = Math.max(
+    0,
+    getGuestPaidTaxBase(watchedGuestPaid, watchedGross) -
+      (watchedPlatform === "vrbo" ? Number(watchedGuestServiceFee) || 0 : 0),
+  );
   const estimatedCommissions = calculatePlatformCommissionBreakdown(
     watchedPlatform,
-    getGuestPaidTaxBase(watchedGuestPaid, watchedGross),
+    commissionCalculationBase,
     platformCommissionConfigs,
   );
   const totalEstimatedCommissions = estimatedCommissions.reduce((total, commission) => total + commission.amount, 0);
-  const estimatedNet = Math.round((guestPaidTaxBase - totalEstimatedCommissions - totalEstimatedTaxes) * 100) / 100;
+  const estimatedNet = Math.round((
+    guestPaidTaxBase -
+    (watchedPlatform === "vrbo" ? Number(watchedGuestServiceFee) || 0 : 0) -
+    totalEstimatedCommissions -
+    totalEstimatedTaxes
+  ) * 100) / 100;
   const estimatedBenefit = Math.round((estimatedNet - (Number(watchedCleaningCost) || 0)) * 100) / 100;
 
   return (
@@ -1510,7 +1569,11 @@ export default function Reservations() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2 col-span-2 sm:col-span-1">
               <Label>Plataforma</Label>
-              <Select {...register("platform")}>
+              <Select
+                {...register("platform", {
+                  onChange: (event) => setFormPlatform(event.target.value as Reservation["platform"]),
+                })}
+              >
                 <option value="booking">Booking</option>
                 <option value="airbnb">Airbnb</option>
                 <option value="vrbo">Vrbo</option>
@@ -1607,6 +1670,13 @@ export default function Reservations() {
                   <span className="text-sm text-muted-foreground">Bruto recibido estimado</span>
                   <span className="font-semibold">{formatCurrency(receivedAmountPreview)}</span>
                 </div>
+              </div>
+            )}
+            {formPlatform === "vrbo" && (
+              <div className="space-y-2 border-t border-border/40 pt-3">
+                <Label>Guest service fee (€)</Label>
+                <Input type="text" inputMode="decimal" {...register("guestServiceFee", { setValueAs: (value) => value === "" ? undefined : parseLocalizedNumber(value) })} placeholder="Importe indicado por Vrbo" />
+                <p className="text-xs text-muted-foreground">Introduce el importe exacto que muestra Vrbo. No se calcula a partir de otros importes.</p>
               </div>
             )}
             {watchedPlatform !== "own" && (
