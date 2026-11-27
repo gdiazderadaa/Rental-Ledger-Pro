@@ -10,6 +10,4 @@ CREATE TABLE IF NOT EXISTS push_notification_devices (
  last_seen_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS push_notification_devices_enabled_idx ON push_notification_devices(enabled);
-DROP TABLE IF EXISTS whatsapp_message_tracking CASCADE;
-DROP TABLE IF EXISTS whatsapp_notification_outbox CASCADE;
-DROP TABLE IF EXISTS whatsapp_notification_recipients CASCADE;
+-- Legacy WhatsApp tables are intentionally preserved; they may contain historical data.
