@@ -284,9 +284,10 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
     const {platform} = req.body || {};
     // Process the exact Gmail message IDs selected by the caller. Do not re-query
     // by date range: Gmail search windows can exclude valid history results.
-    const fetched = await getParsedGmailMessagesByIds([...new Set(ids)]);
+    const uniqueIds = [...new Set(ids)];
+    const fetched = await getParsedGmailMessagesByIds(uniqueIds);
     const selected = fetched.items.filter(({parsed}:any)=>!platform || parsed.platform === platform);
-    const skipped = ids.length - selected.length;
+    const skipped = uniqueIds.length - selected.length;
     const outcomes = [];
     for (const {message,parsed} of selected) {
       if (parsed.bookingRequest || (parsed.platform === "booking" && parsed.externalReservationId && parsed.status === "review")) {
@@ -513,12 +514,9 @@ async function runAutomaticGmailSync() {
   const fetched = await getParsedGmailMessagesByIds(ids);
   const items = fetched.items;
   const recognizedIds = items.map(({message}:any)=>String(message.id));
-  const totals = { imported:0, review:0, duplicates:0 };
+  const totals = { imported:0, review:0, duplicates:0, skipped:0 };
   if (recognizedIds.length) {
     if (process.env.INTEGRATION_IMPORT_ENABLED !== "true") throw new Error("La importación automática está desactivada: activa INTEGRATION_IMPORT_ENABLED en Preview.");
-    const oldest = Math.min(...items.map(({message}:any)=>Number(message.internalDate || Date.now())));
-    const from = new Date(oldest-24*60*60*1000).toISOString().slice(0,10);
-    const to = new Date().toISOString().slice(0,10);
     const layer = (router as any).stack.find((entry:any)=>entry.route?.path === "/integrations/gmail/manual/import");
     const handler = layer?.route?.stack?.find((entry:any)=>entry.method === "post")?.handle;
     if (!handler) throw new Error("No se encontró el procesador de importación Gmail.");
@@ -533,10 +531,11 @@ async function runAutomaticGmailSync() {
       totals.imported += responseBody?.imported || 0;
       totals.review += responseBody?.review || 0;
       totals.duplicates += responseBody?.duplicates || 0;
+      totals.skipped += responseBody?.skipped || 0;
     }
   }
   await pool.query("UPDATE gmail_sync_state SET history_id=$1,last_success_at=now(),last_error=NULL,updated_at=now() WHERE id=1",[historyId]);
-  return { scanned:ids.length, imported:totals.imported, review:totals.review, duplicates:totals.duplicates, skippedUnavailable:fetched.unavailableIds.length, baselineCreated:false };
+  return { scanned:ids.length, imported:totals.imported, review:totals.review, duplicates:totals.duplicates, skippedUnavailable:fetched.unavailableIds.length + totals.skipped, baselineCreated:false };
 }
 
 router.post("/integrations/gmail/sync", async (_req,res) => {
