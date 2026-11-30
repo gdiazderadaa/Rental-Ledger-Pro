@@ -6,6 +6,7 @@ import { accountingDateForReservation, calculateReceivedAmount, calculateReserva
 import { getCleaningCostFromDB } from "../lib/pricing";
 import { parseGmailMessage } from "../lib/gmail-parser.js";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
+import { fetchAvailableGmailMessages } from "../lib/gmail-sync-utils.js";
 
 const router = Router();
 export const gmailPublicRouter = Router();
@@ -71,9 +72,15 @@ async function listGmailMessages(from: string, to: string, platform?: string) {
   } while (pageToken && ids.length < 1000);
   const messages = [];
   for (const item of ids.slice(0,1000)) {
-    const message = await gmailFetch(`/messages/${encodeURIComponent(item.id)}?format=full`, token);
-    const parsed = parseGmailMessage(message);
-    if (parsed && (!platform || parsed.platform === platform)) messages.push({ message, parsed });
+    try {
+      const message = await gmailFetch(`/messages/${encodeURIComponent(item.id)}?format=full`, token);
+      const parsed = parseGmailMessage(message);
+      if (parsed && (!platform || parsed.platform === platform)) messages.push({ message, parsed });
+    } catch (error) {
+      // Gmail may remove a message between list and get (or it may leave the mailbox).
+      // A missing message must not abort the rest of the mailbox scan.
+      if ((error as any)?.status !== 404) throw error;
+    }
   }
   return messages;
 }
@@ -107,13 +114,11 @@ async function listGmailHistoryMessageIds(startHistoryId: string) {
 
 async function getParsedGmailMessagesByIds(ids: string[]) {
   const token = await gmailAccessToken();
-  const result = [];
-  for (const id of ids) {
-    const message = await gmailFetch(`/messages/${encodeURIComponent(id)}?format=full`, token);
-    const parsed = parseGmailMessage(message);
-    if (parsed) result.push({ message, parsed });
-  }
-  return result;
+  return fetchAvailableGmailMessages(
+    ids,
+    (id) => gmailFetch(`/messages/${encodeURIComponent(id)}?format=full`, token),
+    parseGmailMessage,
+  );
 }
 
 async function persistGmailReview(message: any, payload: any, reason?: string) {
@@ -276,10 +281,12 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
     const ids = Array.isArray(req.body?.messageIds) ? req.body.messageIds.filter((x:any)=>typeof x==="string") : [];
     if (!ids.length || ids.length > 200) return res.status(400).json({error:"Selecciona entre 1 y 200 correos."});
     const allowNotifications = process.env.INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS === "true";
-    const {from,to,platform} = req.body || {};
-    const all = await listGmailMessages(String(from),String(to),platform);
-    const selected = all.filter(({message})=>ids.includes(message.id));
-    if (selected.length !== ids.length) return res.status(400).json({error:"Algunos correos ya no están disponibles o están fuera del rango."});
+    const {platform} = req.body || {};
+    // Process the exact Gmail message IDs selected by the caller. Do not re-query
+    // by date range: Gmail search windows can exclude valid history results.
+    const fetched = await getParsedGmailMessagesByIds([...new Set(ids)]);
+    const selected = fetched.items.filter(({parsed}:any)=>!platform || parsed.platform === platform);
+    const skipped = ids.length - selected.length;
     const outcomes = [];
     for (const {message,parsed} of selected) {
       if (parsed.bookingRequest || (parsed.platform === "booking" && parsed.externalReservationId && parsed.status === "review")) {
@@ -449,7 +456,7 @@ router.post("/integrations/gmail/manual/import", async (req,res) => {
       }
       outcomes.push({messageId:message.id,status:existing.rows[0]?"updated":payload.eventType==="cancelled"?"cancelled":"imported",reservationId});
     }
-    res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled","linked"].includes(x.status)).length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length});
+    res.json({outcomes,imported:outcomes.filter(x=>["imported","updated","cancelled","linked"].includes(x.status)).length,review:outcomes.filter(x=>x.status==="review").length,duplicates:outcomes.filter(x=>x.status==="duplicate").length,skipped});
   } catch(error) { res.status(400).json({error:(error as Error).message}); }
 });
 
@@ -503,7 +510,8 @@ async function runAutomaticGmailSync() {
     ids = [...new Set([...ids, ...recent.map(({message}:any)=>String(message.id))])];
   }
 
-  const items = await getParsedGmailMessagesByIds(ids);
+  const fetched = await getParsedGmailMessagesByIds(ids);
+  const items = fetched.items;
   const recognizedIds = items.map(({message}:any)=>String(message.id));
   const totals = { imported:0, review:0, duplicates:0 };
   if (recognizedIds.length) {
@@ -528,7 +536,7 @@ async function runAutomaticGmailSync() {
     }
   }
   await pool.query("UPDATE gmail_sync_state SET history_id=$1,last_success_at=now(),last_error=NULL,updated_at=now() WHERE id=1",[historyId]);
-  return { scanned:ids.length, imported:totals.imported, review:totals.review, duplicates:totals.duplicates, baselineCreated:false };
+  return { scanned:ids.length, imported:totals.imported, review:totals.review, duplicates:totals.duplicates, skippedUnavailable:fetched.unavailableIds.length, baselineCreated:false };
 }
 
 router.post("/integrations/gmail/sync", async (_req,res) => {
