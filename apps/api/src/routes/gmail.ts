@@ -526,7 +526,7 @@ async function runAutomaticGmailSync() {
         status(code:number) { statusCode=code; return this; },
         json(body:any) { responseBody=body; return this; },
       };
-      await handler({body:{from,to,messageIds:recognizedIds.slice(offset,offset+200)}},fakeResponse);
+      await handler({body:{messageIds:recognizedIds.slice(offset,offset+200)}},fakeResponse);
       if (statusCode>=400) throw new Error(responseBody?.error || "Falló el procesamiento automático de Gmail.");
       totals.imported += responseBody?.imported || 0;
       totals.review += responseBody?.review || 0;
