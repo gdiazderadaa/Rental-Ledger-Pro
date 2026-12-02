@@ -430,6 +430,10 @@ router.get("/summary/:year", async (req, res) => {
   const today = new Date().toISOString().split("T")[0];
 
   let rows = await db.select().from(reservationsTable).where(eq(reservationsTable.year, year));
+  const cancelledReservationCount = rows.filter(r =>
+    r.status === "cancelled" &&
+    accountingDateForReservation(r.platform, r.checkIn, r.checkOut).getUTCFullYear() === year,
+  ).length;
   if (ytd) {
     rows = rows.filter(r => r.checkOut <= today);
   }
@@ -440,7 +444,6 @@ router.get("/summary/:year", async (req, res) => {
     return accountingYear === year && (!ytd || accountingDate.toISOString().slice(0, 10) <= today);
   });
 
-  const cancelledReservationCount = rows.filter(r => r.status === "cancelled").length;
   const financialRows = rows.filter(r => r.status === "active" && r.platform !== "own");
   const taxConfigs = await db.select().from(taxConfigTable);
   const yearStart = `${year}-01-01`;
