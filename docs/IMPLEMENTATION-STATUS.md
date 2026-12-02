@@ -1,6 +1,6 @@
 # Estado de implementación — San Ignacio 2
 
-La rama utiliza exclusivamente Gmail para detectar correos de Airbnb, Booking.com y Vrbo. Outlook/ Microsoft Graph ya no forma parte del runtime ni de la navegación.
+La rama utiliza exclusivamente Gmail para detectar correos de Airbnb, Booking.com y Vrbo.
 
 ## Importaciones
 
@@ -38,7 +38,7 @@ Las tablas de Gmail se inicializan mediante migraciones y las tablas auxiliares 
 
 ## Conservación de datos
 
-Se retiran las rutas y el runtime de Outlook. No se borran automáticamente las antiguas tablas históricas de Microsoft ni los registros compartidos de mensajes: se conservan para evitar pérdida de datos. Las tablas compartidas siguen siendo utilizadas por Gmail.
+La persistencia de mensajes compartida se utiliza únicamente para los mensajes importados desde Gmail. No se incluyen componentes ni migraciones de proveedores de correo alternativos.
 
 ## Pruebas antes de producción
 
