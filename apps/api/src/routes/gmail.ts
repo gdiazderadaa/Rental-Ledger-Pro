@@ -7,6 +7,8 @@ import { getCleaningCostFromDB } from "../lib/pricing";
 import { parseGmailMessage } from "../lib/gmail-parser.js";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 import { fetchAvailableGmailMessages } from "../lib/gmail-sync-utils.js";
+import { generateDueRecurringExpenses } from "../lib/recurring-expenses";
+import { logger } from "../lib/logger";
 
 const router = Router();
 export const gmailPublicRouter = Router();
@@ -551,7 +553,15 @@ gmailPublicRouter.get("/integrations/cron", async (req,res) => {
   if (!secret || a.length !== b.length || !timingSafeEqual(a,b)) return res.sendStatus(401);
   try {
     const sync = await runAutomaticGmailSync();
-    return res.json({ provider:"gmail", ...sync, status:"ok" });
+    let recurringExpenses: { status: "ok" | "error"; error?: string } = { status: "ok" };
+    try {
+      await generateDueRecurringExpenses();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error({ err: message }, "Recurring expense cron failed");
+      recurringExpenses = { status: "error", error: message };
+    }
+    return res.json({ provider:"gmail", ...sync, recurringExpenses, status:"ok" });
   } catch(error) {
     const message=(error as Error).message;
     await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
