@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request } from "express";
 import { randomBytes, createCipheriv, createHash } from "node:crypto";
 import { pool } from "@workspace/db";
 import { basicAuth } from "../middlewares/auth";
+import { shouldInitializeGmailHistoryCursor } from "../lib/gmail-sync-policy.js";
 
 const router: IRouter = Router();
 
@@ -157,24 +158,34 @@ router.get("/callback", async (req, res) => {
       [encrypted.ciphertext, encrypted.iv, encrypted.authTag, tokenData.scope ?? GMAIL_SCOPE],
     );
 
-
+    // A reconnect must never advance the incremental-sync cursor: doing so would
+    // silently skip Gmail messages received since the previous successful sync.
     try {
-      const profileResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
-        headers: { authorization: `Bearer ${tokenData.access_token}` },
-      });
-      if (profileResponse.ok) {
-        const profile = await profileResponse.json() as { historyId?: string };
-        if (profile.historyId) {
-          await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
-            id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-            history_id text,
-            last_success_at timestamptz,
-            last_attempt_at timestamptz,
-            last_error text,
-            updated_at timestamptz NOT NULL DEFAULT now()
-          )`);
-          await pool.query("ALTER TABLE gmail_sync_state ADD COLUMN IF NOT EXISTS history_id text");
-          await pool.query("INSERT INTO gmail_sync_state(id,history_id) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET history_id=EXCLUDED.history_id,updated_at=now()",[profile.historyId]);
+      await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
+        id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+        history_id text,
+        last_success_at timestamptz,
+        last_attempt_at timestamptz,
+        last_error text,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      await pool.query("ALTER TABLE gmail_sync_state ADD COLUMN IF NOT EXISTS history_id text");
+      const existingState = await pool.query("SELECT history_id FROM gmail_sync_state WHERE id=1");
+      if (shouldInitializeGmailHistoryCursor(existingState.rows[0]?.history_id)) {
+        const profileResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+          headers: { authorization: `Bearer ${tokenData.access_token}` },
+        });
+        if (profileResponse.ok) {
+          const profile = await profileResponse.json() as { historyId?: string };
+          if (profile.historyId) {
+            // COALESCE also protects against concurrent OAuth callbacks/syncs.
+            await pool.query(
+              "INSERT INTO gmail_sync_state(id,history_id) VALUES(1,$1) ON CONFLICT(id) DO UPDATE SET history_id=COALESCE(gmail_sync_state.history_id,EXCLUDED.history_id),updated_at=now()",
+              [profile.historyId],
+            );
+          }
+        } else {
+          console.warn("Could not initialize Gmail history cursor: profile request failed.");
         }
       }
     } catch (profileError) {
