@@ -10,4 +10,3 @@ CREATE TABLE IF NOT EXISTS push_notification_devices (
  last_seen_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS push_notification_devices_enabled_idx ON push_notification_devices(enabled);
--- Legacy WhatsApp tables are intentionally preserved; they may contain historical data.
