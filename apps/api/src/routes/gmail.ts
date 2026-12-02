@@ -7,6 +7,8 @@ import { getCleaningCostFromDB } from "../lib/pricing";
 import { parseGmailMessage } from "../lib/gmail-parser.js";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 import { fetchAvailableGmailMessages } from "../lib/gmail-sync-utils.js";
+import { generateDueRecurringExpenses } from "../lib/recurring-expenses";
+import { logger } from "../lib/logger";
 
 const router = Router();
 export const gmailPublicRouter = Router();
@@ -149,7 +151,7 @@ router.get("/integrations/gmail/connect", async (_req,res) => {
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || "https://rental-admin-api.vercel.app/api/gmail/oauth/callback";
   const params = new URLSearchParams({
     client_id: clientId, redirect_uri: redirectUri, response_type: "code",
-    scope: "https://www.googleapis.com/auth/gmail.readonly", access_type: "offline",
+    scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send", access_type: "offline",
     prompt: "consent", include_granted_scopes: "true", state,
   });
   res.json({url:"https://accounts.google.com/o/oauth2/v2/auth?"+params.toString()});
@@ -549,21 +551,43 @@ gmailPublicRouter.get("/integrations/cron", async (req,res) => {
   const expected = "Bearer " + secret;
   const a=Buffer.from(authorization), b=Buffer.from(expected);
   if (!secret || a.length !== b.length || !timingSafeEqual(a,b)) return res.sendStatus(401);
+  let sync: Awaited<ReturnType<typeof runAutomaticGmailSync>> | null = null;
+  let syncError: string | null = null;
   try {
-    const sync = await runAutomaticGmailSync();
-    return res.json({ provider:"gmail", ...sync, status:"ok" });
-  } catch(error) {
-    const message=(error as Error).message;
+    sync = await runAutomaticGmailSync();
+  } catch (error) {
+    syncError = error instanceof Error ? error.message : String(error);
+    logger.error({ err: syncError }, "Gmail cron sync failed");
     await pool.query(`CREATE TABLE IF NOT EXISTS gmail_sync_state (
       id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
       last_success_at timestamptz,
       last_attempt_at timestamptz,
       last_error text,
+      history_id text,
       updated_at timestamptz NOT NULL DEFAULT now()
     )`);
-    await pool.query("INSERT INTO gmail_sync_state(id,last_attempt_at,last_error) VALUES(1,now(),$1) ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=EXCLUDED.last_error,updated_at=now()",[message]);
-    return res.status(500).json({error:message});
+    await pool.query("INSERT INTO gmail_sync_state(id,last_attempt_at,last_error) VALUES(1,now(),$1) ON CONFLICT(id) DO UPDATE SET last_attempt_at=now(),last_error=EXCLUDED.last_error,updated_at=now()",[syncError]);
   }
+
+  let recurringExpenses: { status: "ok" | "error"; error?: string } = { status: "ok" };
+  try {
+    await generateDueRecurringExpenses();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error({ err: message }, "Recurring expense cron failed");
+    recurringExpenses = { status: "error", error: message };
+  }
+
+  if (syncError || recurringExpenses.status === "error") {
+    return res.status(500).json({
+      provider: "gmail",
+      ...(sync ?? {}),
+      error: syncError,
+      recurringExpenses,
+      status: "error",
+    });
+  }
+  return res.json({ provider: "gmail", ...(sync ?? {}), recurringExpenses, status: "ok" });
 });
 
 export default router;

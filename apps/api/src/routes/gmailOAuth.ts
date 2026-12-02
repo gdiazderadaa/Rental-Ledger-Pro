@@ -8,7 +8,10 @@ const router: IRouter = Router();
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
-const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
+const GMAIL_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/gmail.send",
+].join(" ");
 
 function getRedirectUri(): string {
   return process.env.GOOGLE_REDIRECT_URI
@@ -56,7 +59,7 @@ router.get("/start", basicAuth, async (_req, res) => {
     client_id: clientId,
     redirect_uri: getRedirectUri(),
     response_type: "code",
-    scope: GMAIL_SCOPE,
+    scope: GMAIL_SCOPES,
     access_type: "offline",
     prompt: "consent",
     include_granted_scopes: "true",
@@ -155,7 +158,7 @@ router.get("/callback", async (req, res) => {
          refresh_token_auth_tag = EXCLUDED.refresh_token_auth_tag,
          scope = EXCLUDED.scope,
          updated_at = now()`,
-      [encrypted.ciphertext, encrypted.iv, encrypted.authTag, tokenData.scope ?? GMAIL_SCOPE],
+      [encrypted.ciphertext, encrypted.iv, encrypted.authTag, tokenData.scope ?? GMAIL_SCOPES],
     );
 
     // A reconnect must never advance the incremental-sync cursor: doing so would

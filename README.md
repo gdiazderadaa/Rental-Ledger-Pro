@@ -32,17 +32,15 @@ AUTH_USER=admin
 AUTH_PASSWORD=tu_contraseña_segura
 ```
 
-Para avisos por correo de los gastos recurrentes, configura además las variables opcionales de Resend en la API:
+Para avisos por correo de los gastos recurrentes, la API reutiliza la cuenta Gmail conectada mediante OAuth. Configura el destinatario y la URL pública:
 
 ```
-RESEND_API_KEY=tu_api_key
-EXPENSES_EMAIL_FROM=Gastos <gastos@tu-dominio.es>
 EXPENSES_EMAIL_TO=tu-correo@ejemplo.es
 WEB_APP_URL=https://tu-web.ejemplo.es
 EXPENSES_TIME_ZONE=Europe/Madrid
 ```
 
-La API genera los gastos pendientes del día de cargo una vez que la fecha llega. Los correos se envían solo para recurrencias con el aviso activado. Si falta la configuración o falla el proveedor, el gasto pendiente se conserva y el error queda registrado para poder reintentar el aviso desde Gastos.
+La autorización OAuth de Gmail solicita lectura de correos y envío (`gmail.readonly` y `gmail.send`). Tras desplegar esta versión, vuelve a conectar Gmail para conceder el nuevo permiso. Los correos se envían solo para recurrencias con el aviso activado. Si falta la configuración o falla Gmail, el gasto pendiente se conserva y el error queda registrado para poder reintentar el aviso desde Gastos.
 
 En **Ajustes → Impuestos** configura por separado el IRNR y el IVA repercutido, con su concepto, porcentaje y fechas de vigencia. Los impuestos de cada reserva se calculan sobre el total pagado por el huésped; si ese importe no está informado (como en los registros históricos), se usa el bruto. El IRNR conserva el 24 % predeterminado cuando no hay una tasa configurada; el IVA repercutido solo se calcula para reservas de plataformas y cuando existe una tasa vigente. Los importes de reservas se tratan como IVA incluido. El IVA deducible se calcula por gasto confirmado usando el porcentaje y la marca de deducibilidad registrados en Gastos.
 
