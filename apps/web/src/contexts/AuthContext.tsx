@@ -14,29 +14,32 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const CREDENTIALS_KEY = "auth_credentials";
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [credentials, setCredentials] = useState<{ username: string; password: string } | null>(null);
-  const [showLogin, setShowLogin] = useState(() => {
+function readStoredCredentials(): { username: string; password: string } | null {
+  try {
     const stored = localStorage.getItem(CREDENTIALS_KEY);
-    return !stored;
-  });
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    if (typeof parsed?.username !== "string" || typeof parsed?.password !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  // Hydrate synchronously so the app is already authenticated before child
+  // components mount and fire their first API queries.
+  const [credentials, setCredentials] = useState<{ username: string; password: string } | null>(readStoredCredentials);
+  const [showLogin, setShowLogin] = useState(() => !readStoredCredentials());
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    const stored = localStorage.getItem(CREDENTIALS_KEY);
-    if (stored) {
-      try {
-        const creds = JSON.parse(stored);
-        setCredentials(creds);
-        setAuthCredentials(creds);
-        setShowLogin(false);
-      } catch (e) {
-        console.error("Error parsing stored credentials", e);
-        localStorage.removeItem(CREDENTIALS_KEY);
-        setShowLogin(true);
-      }
-    } else {
-      setShowLogin(true);
+    const storedCredentials = readStoredCredentials();
+    setCredentials(storedCredentials);
+    setAuthCredentials(storedCredentials);
+    setShowLogin(!storedCredentials);
+    if (!storedCredentials && localStorage.getItem(CREDENTIALS_KEY)) {
+      localStorage.removeItem(CREDENTIALS_KEY);
     }
 
     setOnAuthRequired(() => {

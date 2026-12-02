@@ -1,0 +1,33 @@
+name: Feature branch build checks
+
+on:
+  push:
+    branches:
+      - feat/web-push-notifications
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test Gmail reservation parser
+        run: pnpm --filter api test:parser
+      - name: Build database package
+        run: pnpm --filter api exec tsc -p ../../lib/db/tsconfig.json
+      - name: Build API
+        run: pnpm --filter api build
+      - name: Typecheck frontend
+        run: pnpm --filter web typecheck
+      - name: Build frontend
+        run: pnpm --filter web build

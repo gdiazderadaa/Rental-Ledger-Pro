@@ -146,3 +146,18 @@ Si cambias dominios, actualiza `VITE_API_BASE_URL` en el proyecto Web.
 ---
 
 Cualquier archivo innecesario (mock, duplicado, legacy) ha sido eliminado. Si encuentras alguno, puedes borrarlo sin problema.
+
+
+## Notificaciones push de San Ignacio 2
+
+La rama `feat/web-push-notifications` incorpora notificaciones Web Push para móviles Android y iPhone/iPad. En iOS 16.4 o posterior, el destinatario debe añadir la PWA a la pantalla de inicio y abrirla desde su icono antes de conceder permiso.
+
+Configura en la API:
+- `WEB_APP_URL`: URL pública de la PWA; se usa para generar invitaciones.
+- `WEB_PUSH_VAPID_PUBLIC_KEY` y `WEB_PUSH_VAPID_PRIVATE_KEY`: claves VAPID P-256. Genera un par con Node.js:
+  ```sh
+  node -e "const {createECDH}=require('node:crypto');const e=createECDH('prime256v1');e.generateKeys();console.log('WEB_PUSH_VAPID_PUBLIC_KEY='+e.getPublicKey().toString('base64url'));console.log('WEB_PUSH_VAPID_PRIVATE_KEY='+e.getPrivateKey().toString('base64url'))"
+  ```
+- `WEB_PUSH_SUBJECT`: dirección de contacto VAPID, por ejemplo `mailto:tu-correo@dominio.es`.
+
+Aplica `lib/db/drizzle/20261126_web_push_notifications.sql` en PostgreSQL antes de activar los avisos. En Ajustes → Notificaciones push genera un enlace de un solo uso y 24 horas para cada móvil. Los dispositivos registrados pueden activarse, desactivarse, elegir qué eventos reciben y probarse sin crearles cuentas de administración.

@@ -385,7 +385,7 @@ function ReservationsTable({
                 <TableCell>
                   <div className="font-medium">{r.guestName}</div>
                   <div className="text-xs text-muted-foreground mt-0.5">
-                    {`${r.guestsCount ?? 1}/${r.childrenCount ?? 0}/${r.babiesCount ?? 0}`}
+                    {`${Math.max(0, (r.guestsCount ?? 1) - (r.childrenCount ?? 0) - (r.babiesCount ?? 0))}/${r.childrenCount ?? 0}/${r.babiesCount ?? 0}`}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -408,7 +408,7 @@ function ReservationsTable({
                 </TableCell>
                 <TableCell className="text-right text-muted-foreground">{formatCurrency(displayedGrossAmount(r))}</TableCell>
                 <TableCell className="text-right text-destructive text-sm">
-                  {r.platformFee > 0 ? `-${formatCurrency(r.platformFee)}` : <span className="text-muted-foreground">—</span>}
+                  {(r.irnrAmount ?? r.platformFee) > 0 ? `-${formatCurrency(r.irnrAmount ?? r.platformFee)}` : <span className="text-muted-foreground">—</span>}
                 </TableCell>
                 <TableCell className="text-right text-destructive text-sm">
                   {r.taxesAmount ? `-${formatCurrency(r.taxesAmount)}` : <span className="text-muted-foreground">—</span>}
@@ -1005,6 +1005,9 @@ export default function Reservations() {
   const watchedCleaningCost = useWatch({ control, name: "cleaningCost" });
   const watchedCheckIn = useWatch({ control, name: "checkIn" });
   const watchedCheckOut = useWatch({ control, name: "checkOut" });
+  const watchedGuestsCount = useWatch({ control, name: "guestsCount" });
+  const watchedChildrenCount = useWatch({ control, name: "childrenCount" });
+  const watchedBabiesCount = useWatch({ control, name: "babiesCount" });
   const taxDate = watchedCheckIn && watchedCheckOut
     ? getReservationTaxDate(watchedPlatform, watchedCheckIn, watchedCheckOut)
     : watchedCheckIn;
@@ -1165,6 +1168,16 @@ export default function Reservations() {
     });
     setDialogOpen(true);
   };
+
+  useEffect(() => {
+    const requestedId = new URLSearchParams(window.location.search).get("reservationId");
+    if (!requestedId || !reservations) return;
+    const target = reservations.find((item) => item.id === Number(requestedId));
+    if (target) {
+      openEdit(target);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [reservations]);
 
   const onSubmit = (data: FormData) => {
     setSaveError(null);
@@ -1380,7 +1393,7 @@ export default function Reservations() {
     const totalNet = financial.reduce((s, r) => s + r.netAmount, 0);
     return {
       gross: financial.reduce((s, r) => s + displayedGrossAmount(r), 0),
-      irnr: financial.reduce((s, r) => s + r.platformFee, 0),
+      irnr: financial.reduce((s, r) => s + (r.irnrAmount ?? r.platformFee), 0),
       taxes: financial.reduce((s, r) => s + (r.taxesAmount ?? 0), 0),
       net: totalNet,
       cleaning: totalCleaning,
@@ -1603,17 +1616,30 @@ export default function Reservations() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
               <Label>Adultos</Label>
-              <Input type="text" inputMode="numeric" {...register("guestsCount", { setValueAs: parseLocalizedNumber })} />
+              <Input type="text" inputMode="numeric" value={Math.max(1, Number(watchedGuestsCount ?? 1) - Number(watchedChildrenCount ?? 0) - Number(watchedBabiesCount ?? 0))} onChange={(e) => {
+                const adults = Math.max(1, parseLocalizedNumber(e.target.value) || 1);
+                setValue("guestsCount", adults + Number(watchedChildrenCount ?? 0) + Number(watchedBabiesCount ?? 0), { shouldDirty: true, shouldValidate: true });
+              }} />
               {errors.guestsCount && <span className="text-xs text-destructive">{errors.guestsCount.message}</span>}
             </div>
             <div className="space-y-2">
               <Label>Niños</Label>
-              <Input type="text" inputMode="numeric" {...register("childrenCount", { setValueAs: parseLocalizedNumber })} />
+              <Input type="text" inputMode="numeric" value={Number(watchedChildrenCount ?? 0)} onChange={(e) => {
+                const children = Math.max(0, parseLocalizedNumber(e.target.value) || 0);
+                const adults = Math.max(1, Number(watchedGuestsCount ?? 1) - Number(watchedChildrenCount ?? 0) - Number(watchedBabiesCount ?? 0));
+                setValue("childrenCount", children, { shouldDirty: true, shouldValidate: true });
+                setValue("guestsCount", adults + children + Number(watchedBabiesCount ?? 0), { shouldDirty: true, shouldValidate: true });
+              }} />
               {errors.childrenCount && <span className="text-xs text-destructive">{errors.childrenCount.message}</span>}
             </div>
             <div className="space-y-2">
               <Label>Bebés</Label>
-              <Input type="text" inputMode="numeric" {...register("babiesCount", { setValueAs: parseLocalizedNumber })} />
+              <Input type="text" inputMode="numeric" value={Number(watchedBabiesCount ?? 0)} onChange={(e) => {
+                const babies = Math.max(0, parseLocalizedNumber(e.target.value) || 0);
+                const adults = Math.max(1, Number(watchedGuestsCount ?? 1) - Number(watchedChildrenCount ?? 0) - Number(watchedBabiesCount ?? 0));
+                setValue("babiesCount", babies, { shouldDirty: true, shouldValidate: true });
+                setValue("guestsCount", adults + Number(watchedChildrenCount ?? 0) + babies, { shouldDirty: true, shouldValidate: true });
+              }} />
               {errors.babiesCount && <span className="text-xs text-destructive">{errors.babiesCount.message}</span>}
             </div>
             <div className="space-y-2 sm:col-span-3">
@@ -1854,7 +1880,7 @@ export default function Reservations() {
                           </Badge>
                         </TableCell>
                         <TableCell className="font-medium">{reservation.guestName}</TableCell>
-                        <TableCell className="text-right">{`${reservation.guestsCount ?? 1}/${reservation.childrenCount ?? 0}/${reservation.babiesCount ?? 0}`}</TableCell>
+                        <TableCell className="text-right">{`${Math.max(0, (reservation.guestsCount ?? 1) - (reservation.childrenCount ?? 0) - (reservation.babiesCount ?? 0))}/${reservation.childrenCount ?? 0}/${reservation.babiesCount ?? 0}`}</TableCell>
                         <TableCell>{formatDate(reservation.checkIn)}</TableCell>
                         <TableCell>{formatDate(reservation.checkOut)}</TableCell>
                         <TableCell className="text-right">{reservation.nights}</TableCell>

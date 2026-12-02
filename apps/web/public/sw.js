@@ -1,0 +1,4 @@
+self.addEventListener("push",event=>{let data={};try{data=event.data?event.data.json():{};}catch{}const title=data.title||"San Ignacio 2";event.waitUntil(self.registration.showNotification(title,{body:data.body||"Tienes una actualización de reserva.",icon:"/favicon.svg",badge:"/favicon.svg",tag:data.tag||"san-ignacio-2",data:{url:data.url||"/",reservationId:data.reservationId,eventType:data.eventType},renotify:false}));});
+self.addEventListener("notificationclick",event=>{event.notification.close();const target=new URL(event.notification.data?.url||"/",self.location.origin);if(target.origin!==self.location.origin)return;event.waitUntil((async()=>{await self.clients.openWindow(target.href);})());});
+self.addEventListener("install",event=>{self.skipWaiting();});
+self.addEventListener("activate",event=>{event.waitUntil(self.clients.claim());});

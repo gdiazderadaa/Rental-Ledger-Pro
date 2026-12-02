@@ -6,6 +6,8 @@ import importRouter from "./import";
 import settingsRouter from "./settings";
 import expensesRouter from "./expenses";
 import { basicAuth } from "../middlewares/auth";
+import gmailRouter from "./gmail";
+import { pushAdminRouter } from "./pushRoutes";
 
 const router: IRouter = Router();
 
@@ -14,10 +16,12 @@ router.use(healthRouter);
 
 // Las demás rutas requieren autenticación
 router.use(basicAuth);
+router.use(pushAdminRouter);
 router.use(reservationsRouter);
 router.use(cleaningsRouter);
 router.use(importRouter);
 router.use(settingsRouter);
 router.use(expensesRouter);
+router.use(gmailRouter);
 
 export default router;

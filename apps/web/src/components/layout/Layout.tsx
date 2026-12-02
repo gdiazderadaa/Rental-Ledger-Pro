@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, CalendarDays, Sparkles, Wallet, Menu, X, Receipt, Settings as SettingsIcon } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Sparkles, Wallet, Menu, X, Receipt, Settings as SettingsIcon, Mail } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -9,6 +9,7 @@ const navItems = [
   { href: "/cleanings", label: "Limpiezas", icon: Sparkles },
   { href: "/forecast", label: "Previsión Saldo", icon: Wallet },
   { href: "/gastos", label: "Gastos", icon: Receipt },
+  { href: "/imports", label: "Importaciones", icon: Mail },
   { href: "/settings", label: "Ajustes", icon: SettingsIcon },
 ];
 
@@ -27,7 +28,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <span className="bg-primary text-primary-foreground p-2 rounded-xl">
               <LayoutDashboard size={20} />
             </span>
-            RentalSync
+            San Ignacio 2
           </h1>
           <p className="text-sm text-muted-foreground mt-2 ml-1">Gestión de Alquiler</p>
           <div className="mt-3 inline-flex items-center rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground" title={uiBuild}>
@@ -55,7 +56,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       {/* Mobile Header */}
       <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-card border-b border-border/50 flex items-center justify-between px-4 z-20">
         <div>
-          <h1 className="text-xl font-display font-bold text-primary">RentalSync</h1>
+          <h1 className="text-xl font-display font-bold text-primary">San Ignacio 2</h1>
           <p className="text-[10px] text-muted-foreground leading-none mt-0.5" title={uiBuild}>UI {uiVersion}</p>
         </div>
         <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="p-2 text-foreground">
