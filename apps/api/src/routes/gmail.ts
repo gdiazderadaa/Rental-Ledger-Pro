@@ -151,7 +151,7 @@ router.get("/integrations/gmail/connect", async (_req,res) => {
   const redirectUri = process.env.GOOGLE_REDIRECT_URI || "https://rental-admin-api.vercel.app/api/gmail/oauth/callback";
   const params = new URLSearchParams({
     client_id: clientId, redirect_uri: redirectUri, response_type: "code",
-    scope: "https://www.googleapis.com/auth/gmail.readonly", access_type: "offline",
+    scope: "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send", access_type: "offline",
     prompt: "consent", include_granted_scopes: "true", state,
   });
   res.json({url:"https://accounts.google.com/o/oauth2/v2/auth?"+params.toString()});
