@@ -34,7 +34,7 @@ async function notifyExpense(expense: { id: number; concept: string; date: strin
   const to = process.env.EXPENSES_EMAIL_TO;
   if (!to) throw new Error("Email no configurado: define EXPENSES_EMAIL_TO");
 
-  const appUrl = process.env.WEB_APP_URL?.replace(/\\/$/, "");
+  const appUrl = process.env.WEB_APP_URL?.replace(/\/$/, "");
   const reviewUrl = appUrl ? `${appUrl}/gastos?pending=${expense.id}` : null;
   await sendGmailEmail({
     to,
@@ -45,7 +45,7 @@ async function notifyExpense(expense: { id: number; concept: string; date: strin
       `Fecha prevista: ${expense.date}`,
       `Importe sugerido: ${Number(expense.amount).toFixed(2)} EUR`,
       reviewUrl ? `Revisar gasto: ${reviewUrl}` : null,
-    ].filter(Boolean).join("\\n"),
+    ].filter(Boolean).join("\n"),
   });
 }
 
