@@ -150,7 +150,7 @@ Cualquier archivo innecesario (mock, duplicado, legacy) ha sido eliminado. Si en
 
 ## Notificaciones push de San Ignacio 2
 
-La rama `feat/web-push-notifications` sustituye los avisos de WhatsApp por Web Push para móviles Android y iPhone/iPad. En iOS 16.4 o posterior, el destinatario debe añadir la PWA a la pantalla de inicio y abrirla desde su icono antes de conceder permiso.
+La rama `feat/web-push-notifications` incorpora notificaciones Web Push para móviles Android y iPhone/iPad. En iOS 16.4 o posterior, el destinatario debe añadir la PWA a la pantalla de inicio y abrirla desde su icono antes de conceder permiso.
 
 Configura en la API:
 - `WEB_APP_URL`: URL pública de la PWA; se usa para generar invitaciones.
