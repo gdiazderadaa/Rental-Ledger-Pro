@@ -37,33 +37,35 @@ async function getGmailAccessToken(): Promise<string> {
 }
 
 function encodeHeader(value: string): string {
-  return `=?UTF-8?B?${Buffer.from(value.replace(/[\\r\\n]/g, " "), "utf8").toString("base64")}?=`;
+  const safeValue = value.replace(/[\r\n]/g, " ");
+  return "=?UTF-8?B?" + Buffer.from(safeValue, "utf8").toString("base64") + "?=";
 }
 
 export async function sendGmailEmail({ to, subject, text }: { to: string; subject: string; text: string }) {
-  if (!to || /[\\r\\n]/.test(to)) throw new Error("EXPENSES_EMAIL_TO no contiene una dirección válida");
+  if (!to || /[\r\n]/.test(to)) throw new Error("EXPENSES_EMAIL_TO no contiene una dirección válida");
   const token = await getGmailAccessToken();
+  const body = Buffer.from(text, "utf8").toString("base64").replace(/.{1,76}/g, "$&\r\n").trim();
   const rawMessage = [
-    `To: ${to}`,
-    `Subject: ${encodeHeader(subject)}`,
+    "To: " + to,
+    "Subject: " + encodeHeader(subject),
     "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
     "",
-    Buffer.from(text, "utf8").toString("base64").replace(/.{1,76}/g, "$&\\r\\n").trim(),
-  ].join("\\r\\n");
+    body,
+  ].join("\r\n");
   const raw = Buffer.from(rawMessage, "utf8").toString("base64url");
   const response = await fetch(GMAIL_SEND_URL, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${token}`,
+      authorization: "Bearer " + token,
       "content-type": "application/json",
     },
     body: JSON.stringify({ raw }),
   });
   const data = await response.json() as any;
   if (!response.ok) {
-    const detail = data.error?.message || data.error_description || `HTTP ${response.status}`;
-    throw new Error(`Gmail no pudo enviar el correo: ${detail}`);
+    const detail = data.error?.message || data.error_description || "HTTP " + response.status;
+    throw new Error("Gmail no pudo enviar el correo: " + detail);
   }
 }
