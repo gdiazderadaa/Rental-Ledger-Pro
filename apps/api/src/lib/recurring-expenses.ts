@@ -8,6 +8,7 @@ import {
   recurringExpensesTable,
 } from "@workspace/db";
 import { logger } from "./logger";
+import { sendGmailEmail } from "./gmail-send";
 
 function isoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -30,39 +31,22 @@ function occurrenceDate(year: number, month: number, day: number): string {
 }
 
 async function notifyExpense(expense: { id: number; concept: string; date: string; amount: string }) {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EXPENSES_EMAIL_FROM;
   const to = process.env.EXPENSES_EMAIL_TO;
-  if (!apiKey || !from || !to) {
-    throw new Error("Email no configurado: define RESEND_API_KEY, EXPENSES_EMAIL_FROM y EXPENSES_EMAIL_TO");
-  }
+  if (!to) throw new Error("Email no configurado: define EXPENSES_EMAIL_TO");
 
-  const appUrl = process.env.WEB_APP_URL?.replace(/\/$/, "");
+  const appUrl = process.env.WEB_APP_URL?.replace(/\\/$/, "");
   const reviewUrl = appUrl ? `${appUrl}/gastos?pending=${expense.id}` : null;
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject: `Gasto recurrente pendiente de revisar: ${expense.concept}`,
-      text: [
-        `Se ha preparado un gasto recurrente para revisar.`,
-        `Concepto: ${expense.concept}`,
-        `Fecha prevista: ${expense.date}`,
-        `Importe sugerido: ${Number(expense.amount).toFixed(2)} EUR`,
-        reviewUrl ? `Revisar gasto: ${reviewUrl}` : null,
-      ].filter(Boolean).join("\n"),
-    }),
+  await sendGmailEmail({
+    to,
+    subject: `Gasto recurrente pendiente de revisar: ${expense.concept}`,
+    text: [
+      "Se ha preparado un gasto recurrente para revisar.",
+      `Concepto: ${expense.concept}`,
+      `Fecha prevista: ${expense.date}`,
+      `Importe sugerido: ${Number(expense.amount).toFixed(2)} EUR`,
+      reviewUrl ? `Revisar gasto: ${reviewUrl}` : null,
+    ].filter(Boolean).join("\\n"),
   });
-
-  if (!response.ok) {
-    const responseText = await response.text();
-    throw new Error(`Resend respondió ${response.status}: ${responseText}`);
-  }
 }
 
 export async function generateDueRecurringExpenses(now = new Date()) {
