@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS nuki_access_code_reminders (
   id bigserial PRIMARY KEY,
-  reservation_id bigint NOT NULL REFERENCES reservations(id) ON DELETE CASCADE,
+  reservation_id integer NOT NULL REFERENCES reservations(id) ON DELETE CASCADE,
   check_in_date date NOT NULL,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sending','sent','cancelled')),
   attempts integer NOT NULL DEFAULT 0,
