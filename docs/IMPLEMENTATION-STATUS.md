@@ -1,51 +1,51 @@
-# Estado de implementación — San Ignacio 2
+# Implementation status — San Ignacio 2
 
-La rama utiliza exclusivamente Gmail para detectar correos de Airbnb, Booking.com y Vrbo.
+This implementation uses Gmail exclusively to detect reservation-related emails from Airbnb, Booking.com and Vrbo.
 
-## Importaciones
+## Email imports
 
-- Nueva sección **Importaciones** en la navegación principal.
-- Conexión OAuth de Gmail y estado de la cuenta.
-- Sincronización incremental mediante Gmail History API, con recuperación limitada si Gmail expira el cursor y deduplicación por ID de mensaje y por identidad de reserva.
-- Importación automática de mensajes completos; los correos incompletos, solicitudes Booking.com y cambios/cancelaciones ambiguos quedan en Pendientes.
-- Revisión manual: completar datos, crear/actualizar reserva o ignorar el correo.
-- Historial de mensajes procesados, pendientes e ignorados.
-- Sincronización manual y análisis/importación histórica.
+- A dedicated **Imports** section is available in the main navigation.
+- Gmail OAuth connection and account status.
+- Incremental synchronisation through the Gmail History API, with limited recovery when Gmail expires the history cursor.
+- Duplicate detection by message ID and reservation identity.
+- Automatic import of complete messages. Incomplete emails, Booking.com requests and ambiguous changes or cancellations are sent to the Review queue.
+- Manual review to complete details, create or update a reservation, or ignore an email.
+- History of processed, pending and ignored messages.
+- Manual synchronisation and historical email scanning/import.
 
-## Programación periódica
+## Scheduled synchronisation
 
-El equipo Vercel está en plan Hobby, que no permite un Cron de Vercel cada cinco minutos. El endpoint queda protegido por `CRON_SECRET`:
+The Vercel project uses the Hobby plan, which does not support a Vercel Cron job running every five minutes. The API endpoint is protected by `CRON_SECRET`:
 
-`GET https://<API-PREVIEW>/api/integrations/cron`
+```http
+GET https://<API-PREVIEW>/api/integrations/cron
+Authorization: Bearer <CRON_SECRET>
+```
 
-Debe llamarse cada 5 minutos con la cabecera:
+Call this endpoint every five minutes using an external scheduler. Configure the scheduler to target the API Preview alias, never the Production domain. You can also test the endpoint manually from **Imports** by selecting **Sync now**.
 
-`Authorization: Bearer <CRON_SECRET>`
-
-Configurar el programador externo para que apunte al alias Preview de la API, nunca al dominio Production. El endpoint puede probarse manualmente desde Importaciones con «Sincronizar ahora».
-
-## Variables necesarias en Preview (API)
+## Required Preview API environment variables
 
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
-- `GOOGLE_REDIRECT_URI` (debe coincidir exactamente con el callback autorizado en Google)
-- `GOOGLE_TOKEN_ENCRYPTION_KEY` (base64 de 32 bytes, estable)
+- `GOOGLE_REDIRECT_URI` — must exactly match the authorised callback configured in Google
+- `GOOGLE_TOKEN_ENCRYPTION_KEY` — stable base64-encoded 32-byte key
 - `CRON_SECRET`
 - `INTEGRATION_IMPORT_ENABLED=true`
-- `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=true` si se quieren push al importar reservas
+- `INTEGRATION_IMPORT_ALLOW_NOTIFICATIONS=true` — only if push notifications should be sent when reservations are imported
 
-Las tablas de Gmail se inicializan mediante migraciones y las tablas auxiliares de estado se crean de forma idempotente.
+Gmail tables are initialised through database migrations. Auxiliary state tables are created idempotently.
 
-## Conservación de datos
+## Data retention
 
-La persistencia de mensajes compartida se utiliza únicamente para los mensajes importados desde Gmail. No se incluyen componentes ni migraciones de proveedores de correo alternativos.
+Shared message persistence is used only for messages imported from Gmail. Alternative email-provider components and migrations are not included.
 
-## Pruebas antes de producción
+## Pre-production verification
 
-- Conectar la cuenta Gmail de prueba.
-- Ejecutar «Sincronizar ahora» y confirmar que crea reservas completas y deja excepciones en Pendientes.
-- Verificar Booking.com request + confirmation y evitar vinculación ambigua.
-- Verificar duplicados, modificaciones y cancelaciones.
-- Configurar el programador externo y comprobar una ejecución real cada cinco minutos.
-- Verificar notificaciones push y deep links.
-- No promover a Production hasta validar correos reales de las tres plataformas.
+- Connect the test Gmail account.
+- Select **Sync now** and confirm that complete reservations are created while exceptions are sent to the Review queue.
+- Verify Booking.com request and confirmation handling, including protection against ambiguous matching.
+- Verify duplicate detection, reservation modifications and cancellations.
+- Configure the external scheduler and verify a real execution every five minutes.
+- Verify push notifications and deep links.
+- Do not promote to Production until real emails from all three platforms have been validated.
