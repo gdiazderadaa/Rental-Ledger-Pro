@@ -8,6 +8,7 @@ import { parseGmailMessage } from "../lib/gmail-parser.js";
 import { enqueueReservationNotification } from "../lib/reservation-notifications";
 import { fetchAvailableGmailMessages } from "../lib/gmail-sync-utils.js";
 import { generateDueRecurringExpenses } from "../lib/recurring-expenses";
+import { runNukiAccessCodeReminders } from "../lib/nuki-access-code-reminders";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -578,16 +579,26 @@ gmailPublicRouter.get("/integrations/cron", async (req,res) => {
     recurringExpenses = { status: "error", error: message };
   }
 
-  if (syncError || recurringExpenses.status === "error") {
+  let nukiReminders: { status: "ok" | "error"; sent?: number; pending?: number; error?: string } = { status: "ok" };
+  try {
+    nukiReminders = { status: "ok", ...(await runNukiAccessCodeReminders()) };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error({ err: message }, "Nuki access-code reminder cron failed");
+    nukiReminders = { status: "error", error: message };
+  }
+
+  if (syncError || recurringExpenses.status === "error" || nukiReminders.status === "error") {
     return res.status(500).json({
       provider: "gmail",
       ...(sync ?? {}),
       error: syncError,
       recurringExpenses,
+      nukiReminders,
       status: "error",
     });
   }
-  return res.json({ provider: "gmail", ...(sync ?? {}), recurringExpenses, status: "ok" });
+  return res.json({ provider: "gmail", ...(sync ?? {}), recurringExpenses, nukiReminders, status: "ok" });
 });
 
 export default router;

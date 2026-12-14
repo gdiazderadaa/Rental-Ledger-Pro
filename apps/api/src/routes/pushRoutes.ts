@@ -37,3 +37,23 @@ const flag=event==="new"?"notify_new":event==="modified"?"notify_modified":"noti
 const label=event==="new"?"Nueva reserva":event==="modified"?"Reserva modificada":"Reserva cancelada";
 const payload={title:appName+" · "+label,body:String(r.guest_name)+" · "+String(r.check_in).slice(0,10)+" – "+String(r.check_out).slice(0,10)+" · "+r.platform,url:"/reservations?reservationId="+id,reservationId:id,eventType:event,tag:"reservation-"+id+"-"+event};
 const result=await Promise.allSettled(d.rows.map((device:any)=>deliver(device,payload)));const errors=result.filter(v=>v.status==="rejected");if(errors.length)console.error("[push] fallos de entrega",errors.length);}
+
+
+export async function sendNukiAccessCodeReminderPush(reservationId:number,checkIn:string) {
+  const reservation=await pool.query("SELECT id,guest_name,check_in FROM reservations WHERE id=$1 AND status='active'",[reservationId]);
+  const r=reservation.rows[0];
+  if(!r) return {devices:0,failed:0};
+  const devices=await pool.query("SELECT * FROM push_notification_devices WHERE enabled=true");
+  const payload={
+    title:appName+" · Comprobar código Nuki",
+    body:"Comprueba que el código de acceso está creado para "+String(r.guest_name)+" · Entrada: "+String(checkIn).slice(0,10),
+    url:"/reservations?reservationId="+reservationId,
+    reservationId,
+    eventType:"nuki_access_code_reminder",
+    tag:"nuki-access-code-reminder-"+reservationId+"-"+String(checkIn).slice(0,10)
+  };
+  const results=await Promise.allSettled(devices.rows.map((device:any)=>deliver(device,payload)));
+  const failed=results.filter(result=>result.status==="rejected").length;
+  if(failed) console.error("[push] Nuki reminder delivery failures",failed);
+  return {devices:devices.rows.length,failed};
+}
