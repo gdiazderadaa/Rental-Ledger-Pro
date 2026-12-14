@@ -52,3 +52,11 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
