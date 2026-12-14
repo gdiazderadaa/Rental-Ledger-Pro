@@ -1,161 +1,191 @@
 # Rental Ledger Pro
 
-Monorepo minimalista para gestión de alquiler turístico.
+A lightweight monorepo for managing short-term rental operations, reservations, expenses, platform commissions, tax settings and notifications.
 
-## Estructura
+## Project structure
 
-- `apps/api/` — API Express + Drizzle ORM (PostgreSQL)
-- `apps/web/` — Frontend React + Vite
-- `lib/` — Paquetes compartidos (db, api-zod, etc)
+- `apps/api/` — Express API with Drizzle ORM and PostgreSQL
+- `apps/web/` — React frontend built with Vite
+- `lib/` — Shared packages (database, API schemas and clients)
 
-## Requisitos
+## Requirements
+
 - Node.js 20+
 - pnpm 8+
-- PostgreSQL (base de datos real)
+- PostgreSQL
 
-## Instalación
+## Installation
 
-1. Clona el repositorio y entra en la carpeta raíz.
-2. Instala dependencias:
+1. Clone the repository and open the project root.
+2. Install dependencies:
+
    ```sh
    pnpm install
    ```
 
-## Variables de entorno
+## Environment variables
 
-Crea un archivo `.env` en `apps/api/` con:
+Create an `.env` file in `apps/api/` and configure:
 
-```
-DATABASE_URL=postgres://usuario:contraseña@host:puerto/basededatos
+```env
+DATABASE_URL=postgres://username:password@host:port/database
 PORT=3000
 AUTH_USER=admin
-AUTH_PASSWORD=tu_contraseña_segura
+AUTH_PASSWORD=replace_with_a_secure_password
 ```
 
-Para avisos por correo de los gastos recurrentes, la API reutiliza la cuenta Gmail conectada mediante OAuth. Configura el destinatario y la URL pública:
+`PORT` is optional and defaults to `3000`. `AUTH_USER` and `AUTH_PASSWORD` are optional for local development. If they are not set, API authentication is disabled. In a deployed environment, configure authentication and all required secrets through the hosting provider's environment-variable settings. Never commit real credentials or `.env` files.
 
-```
-EXPENSES_EMAIL_TO=tu-correo@ejemplo.es
-WEB_APP_URL=https://tu-web.ejemplo.es
+### Gmail notifications for recurring expenses
+
+The API reuses the Gmail account connected through OAuth to send reminders for recurring expenses. Configure:
+
+```env
+EXPENSES_EMAIL_TO=recipient@example.com
+WEB_APP_URL=https://your-web-app.example.com
 EXPENSES_TIME_ZONE=Europe/Madrid
 ```
 
-La autorización OAuth de Gmail solicita lectura de correos y envío (`gmail.readonly` y `gmail.send`). Tras desplegar esta versión, vuelve a conectar Gmail para conceder el nuevo permiso. Los correos se envían solo para recurrencias con el aviso activado. Si falta la configuración o falla Gmail, el gasto pendiente se conserva y el error queda registrado para poder reintentar el aviso desde Gastos.
+The Gmail OAuth flow requests email-reading and sending permissions (`gmail.readonly` and `gmail.send`). After deploying a version that requires the additional permission, reconnect Gmail and grant the updated access. Emails are sent only for recurring expenses with reminders enabled. If the configuration is missing or Gmail is unavailable, the pending expense is retained and the error is logged so the reminder can be retried from the Expenses section.
 
-En **Ajustes → Impuestos** configura por separado el IRNR y el IVA repercutido, con su concepto, porcentaje y fechas de vigencia. Los impuestos de cada reserva se calculan sobre el total pagado por el huésped; si ese importe no está informado (como en los registros históricos), se usa el bruto. El IRNR conserva el 24 % predeterminado cuando no hay una tasa configurada; el IVA repercutido solo se calcula para reservas de plataformas y cuando existe una tasa vigente. Los importes de reservas se tratan como IVA incluido. El IVA deducible se calcula por gasto confirmado usando el porcentaje y la marca de deducibilidad registrados en Gastos.
+### Tax settings
 
-En **Ajustes → Comisiones de plataformas** se configuran los descuentos que se restan del total pagado por el huésped para calcular el bruto recibido. Los valores iniciales son Booking (15 % de comisión, 1,3 % de pago y 21 % de IVA sobre esos cargos), Airbnb (15,5 %) y Vrbo (12 %).
+Under **Settings → Taxes**, configure the non-resident income tax (IRNR) and output VAT separately, including the tax label, rate and effective dates.
 
-> Nota: `PORT` es opcional (default: 3000). En Vercel, solo necesitas `DATABASE_URL`.
-> `AUTH_USER` y `AUTH_PASSWORD` son opcionales para desarrollo. Si no se configuran, la API no requerirá autenticación.
+Reservation taxes are calculated using the amount paid by the guest. If that amount is not available (for example, for historical records), the gross amount is used instead. IRNR defaults to 24% when no rate is configured. Output VAT is calculated only for platform reservations and only when an applicable rate is configured. Reservation amounts are treated as VAT-inclusive.
 
-## Comandos principales
+Deductible input VAT is calculated for each confirmed expense using the rate and deductibility setting recorded in Expenses.
+
+### Platform commissions
+
+Under **Settings → Platform Commissions**, configure the deductions applied to the amount paid by the guest to calculate the gross amount received.
+
+Default values:
+
+- Booking.com: 15% commission, 1.3% payment fee and 21% VAT on those charges
+- Airbnb: 15.5%
+- Vrbo: 12%
+
+## Development commands
 
 ### API
 
+Run these commands from `apps/api/`:
 
-Desde la carpeta `apps/api/`:
+- Build:
 
-- Compilar:
   ```sh
   pnpm run build
   ```
-- Desarrollar (compila y ejecuta):
+
+- Development (build and run):
+
   ```sh
   pnpm run dev
   ```
-- Producción:
+
+- Production:
+
   ```sh
   pnpm run build && pnpm start
   ```
 
+The API health endpoint is available at `http://localhost:3000/api/healthz`.
 
-La API estará disponible en `http://localhost:3000/api/healthz`.
-
-> Nota: Puedes seguir ejecutando `pnpm run dev` desde `apps/api` como antes. Si tienes problemas con rutas, asegúrate de estar en la raíz del monorepo o revisa la configuración de paths en los scripts/builds.
+You can also run `pnpm run dev` from `apps/api/`. If path-resolution issues occur, run commands from the monorepo root or review the path aliases and build configuration.
 
 ### Web
 
+Run these commands from `apps/web/`:
 
-Desde la carpeta `apps/web/`:
+- Start the development server:
 
-- Desarrollar:
   ```sh
   pnpm run dev
   ```
-- Compilar:
+
+- Build:
+
   ```sh
   pnpm run build
   ```
-- Previsualizar build:
+
+- Preview the production build:
+
   ```sh
   pnpm run serve
   ```
 
-## Notas
-- Los paquetes en `lib/` deben compilarse si se modifican.
-- Aplica la migración `lib/db/drizzle/20261113_add_expense_management.sql` antes de desplegar la nueva gestión de gastos.
-- Aplica la migración `lib/db/drizzle/20261113_add_guest_paid_amount.sql` para guardar el total pagado por el huésped.
-- Aplica la migración `lib/db/drizzle/20261113_add_platform_commission_config.sql` para configurar comisiones de Booking, Airbnb y Vrbo.
-- Usa path aliases (`@workspace/db`, `@workspace/api-zod`) para importar módulos compartidos.
-- El proyecto está listo para despliegue en Vercel.
+Shared packages in `lib/` must be built when their source changes. Use the workspace aliases `@workspace/db` and `@workspace/api-zod` when importing shared modules.
 
-## Despliegue
+## Database migrations
 
-### API en Render
+Apply the relevant SQL migrations in `lib/db/drizzle/` before deploying features that depend on them. In particular:
 
-Para desplegar la API en Render:
-1. Crea un nuevo Web Service en Render conectado a tu repositorio
-2. Configura:
-   - Build Command: `pnpm install && pnpm --filter api run build`
-   - Start Command: `node apps/api/dist/index.mjs`
-3. Variables de entorno obligatorias:
-   - `DATABASE_URL` (PostgreSQL connection string)
-4. Variables de entorno opcionales (para autenticación):
-   - `AUTH_USER` (Usuario para Basic Auth)
-   - `AUTH_PASSWORD` (Contraseña para Basic Auth)
+- `20261113_add_expense_management.sql` — expense management
+- `20261113_add_guest_paid_amount.sql` — guest-paid reservation amounts
+- `20261113_add_platform_commission_config.sql` — platform commission settings
+- `20261126_web_push_notifications.sql` — Web Push notifications
 
-### Web en Vercel
+Review the migration files and the target environment before applying changes. Do not run test migrations against the production database.
 
-Configura un proyecto en Vercel conectado a tu repositorio:
+## Deployment
 
-1. Proyecto Web
-   - Root Directory: `.`
-   - Install Command: `pnpm install`
-   - Build Command: `pnpm --filter web run build`
-   - Output Directory: `apps/web/dist`
-   - Variable de entorno:
-     - `VITE_API_BASE_URL=https://TU-PROYECTO-API.onrender.com`
+### API on Render
 
-   Importante para evitar 404 al refrescar rutas (`/reservations`, `/settings`, etc):
-   - Si el proyecto Web usa Root Directory `apps/web`, se aplica `apps/web/vercel.json` automáticamente.
-   - Si el proyecto Web usa Root Directory `.`, configura este rewrite en Project Settings -> Rewrites:
-     - Source: `/(.*)`
-     - Destination: `/`
+To deploy the API to Render:
 
-### Cómo se comunican Web y API
+1. Create a Web Service connected to this repository.
+2. Configure the following commands:
+   - Build: `pnpm install && pnpm --filter api run build`
+   - Start: `node apps/api/dist/index.mjs`
+3. Set the required environment variable:
+   - `DATABASE_URL` — PostgreSQL connection string
+4. Optionally configure:
+   - `AUTH_USER` — Basic Authentication username
+   - `AUTH_PASSWORD` — Basic Authentication password
 
-- En desarrollo local, la web usa el proxy de Vite (`/api -> http://localhost:3000`).
-- En producción, la web usa `VITE_API_BASE_URL` y hace requests a:
-  - `https://TU-PROYECTO-API.onrender.com/api/...`
+### Web app on Vercel
 
-Si cambias dominios, actualiza `VITE_API_BASE_URL` en el proyecto Web.
+Create a Vercel project connected to this repository and configure:
 
----
+- Root Directory: `. ` (repository root; enter `.` in Vercel)
+- Install Command: `pnpm install`
+- Build Command: `pnpm --filter web run build`
+- Output Directory: `apps/web/dist`
+- Environment variable: `VITE_API_BASE_URL=https://your-api-service.onrender.com`
 
-Cualquier archivo innecesario (mock, duplicado, legacy) ha sido eliminado. Si encuentras alguno, puedes borrarlo sin problema.
+To prevent 404 responses when refreshing client-side routes such as `/reservations` and `/settings`:
 
+- If the Web project uses `apps/web` as its Root Directory, `apps/web/vercel.json` is applied automatically.
+- If the repository root is used, configure a rewrite in Vercel Project Settings:
+  - Source: `/(.*)`
+  - Destination: `/`
 
-## Notificaciones push de San Ignacio 2
+### Frontend/API communication
 
-La rama `feat/web-push-notifications` incorpora notificaciones Web Push para móviles Android y iPhone/iPad. En iOS 16.4 o posterior, el destinatario debe añadir la PWA a la pantalla de inicio y abrirla desde su icono antes de conceder permiso.
+- In local development, the web app uses the Vite proxy (`/api` → `http://localhost:3000`).
+- In production, the web app uses `VITE_API_BASE_URL` and sends requests to `https://your-api-service.onrender.com/api/...`.
 
-Configura en la API:
-- `WEB_APP_URL`: URL pública de la PWA; se usa para generar invitaciones.
-- `WEB_PUSH_VAPID_PUBLIC_KEY` y `WEB_PUSH_VAPID_PRIVATE_KEY`: claves VAPID P-256. Genera un par con Node.js:
+Update `VITE_API_BASE_URL` whenever the API domain changes.
+
+## Web Push notifications
+
+The `feat/web-push-notifications` implementation adds Web Push notifications for Android and iPhone/iPad devices. On iOS 16.4 or later, recipients must add the PWA to their Home Screen and open it from its icon before granting notification permission.
+
+Configure the following API environment variables:
+
+- `WEB_APP_URL` — public PWA URL, used to generate device invitations
+- `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_VAPID_PRIVATE_KEY` — P-256 VAPID keys. Generate a key pair with Node.js:
+
   ```sh
   node -e "const {createECDH}=require('node:crypto');const e=createECDH('prime256v1');e.generateKeys();console.log('WEB_PUSH_VAPID_PUBLIC_KEY='+e.getPublicKey().toString('base64url'));console.log('WEB_PUSH_VAPID_PRIVATE_KEY='+e.getPrivateKey().toString('base64url'))"
   ```
-- `WEB_PUSH_SUBJECT`: dirección de contacto VAPID, por ejemplo `mailto:tu-correo@dominio.es`.
 
-Aplica `lib/db/drizzle/20261126_web_push_notifications.sql` en PostgreSQL antes de activar los avisos. En Ajustes → Notificaciones push genera un enlace de un solo uso y 24 horas para cada móvil. Los dispositivos registrados pueden activarse, desactivarse, elegir qué eventos reciben y probarse sin crearles cuentas de administración.
+- `WEB_PUSH_SUBJECT` — VAPID contact address, for example `mailto:admin@example.com`
+
+Apply `lib/db/drizzle/20261126_web_push_notifications.sql` to PostgreSQL before enabling notifications. Under **Settings → Push Notifications**, generate a single-use invitation link that expires after 24 hours for each device. Registered devices can be enabled, disabled, configured for specific event types and sent test notifications without requiring separate administrator accounts.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](./LICENSE) for details.
