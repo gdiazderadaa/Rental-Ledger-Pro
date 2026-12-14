@@ -149,7 +149,7 @@ To deploy the API to Render:
 
 Create a Vercel project connected to this repository and configure:
 
-- Root Directory: `. ` (repository root; enter `.` in Vercel)
+- Root Directory: `.` (repository root)
 - Install Command: `pnpm install`
 - Build Command: `pnpm --filter web run build`
 - Output Directory: `apps/web/dist`
