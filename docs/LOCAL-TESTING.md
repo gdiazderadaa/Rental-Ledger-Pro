@@ -1,26 +1,26 @@
-# Pruebas locales — San Ignacio 2
+# Local testing — San Ignacio 2
 
-Usa una base de datos PostgreSQL y despliegues de prueba separados de producción.
+Use a PostgreSQL database and test deployments that are separate from Production.
 
-## 1. Configurar API
+## 1. Configure the API
 
-Configura `DATABASE_URL`, `AUTH_USER`, `AUTH_PASSWORD`, las credenciales OAuth de Gmail y las variables Web Push. No incluyas secretos en Git.
+Configure `DATABASE_URL`, `AUTH_USER`, `AUTH_PASSWORD`, Gmail OAuth credentials and Web Push variables. Never commit secrets to Git.
 
-Genera claves VAPID P-256:
+Generate P-256 VAPID keys:
 
 ```sh
 node -e "const {createECDH}=require('node:crypto');const e=createECDH('prime256v1');e.generateKeys();console.log('WEB_PUSH_VAPID_PUBLIC_KEY='+e.getPublicKey().toString('base64url'));console.log('WEB_PUSH_VAPID_PRIVATE_KEY='+e.getPrivateKey().toString('base64url'))"
 ```
 
-## 2. Aplicar migraciones
+## 2. Apply migrations
 
 ```sh
 bash apps/api/scripts/apply-integration-migrations.sh
 ```
 
-No ejecutes las migraciones contra producción durante las pruebas.
+Do not run test migrations against the Production database.
 
-## 3. Arrancar la aplicación
+## 3. Start the application
 
 ```sh
 pnpm install
@@ -28,25 +28,25 @@ pnpm --filter api dev
 pnpm --filter web dev
 ```
 
-Configura `VITE_API_BASE_URL` para que la web llegue a la API. Gmail OAuth y Web Push requieren HTTPS; localhost es válido en desarrollo.
+Configure `VITE_API_BASE_URL` so the web app can reach the API. Gmail OAuth and Web Push require HTTPS; localhost is supported for local development.
 
-## 4. Conectar Gmail y probar importaciones
+## 4. Connect Gmail and test imports
 
-1. Abre **Importaciones → Configuración**.
-2. Conecta la cuenta Gmail que recibe los mensajes de las plataformas.
-3. Usa «Sincronizar ahora» para ejecutar una comprobación.
-4. Comprueba que las confirmaciones completas crean reservas automáticamente.
-5. Comprueba que correos incompletos y solicitudes Booking.com aparecen en Pendientes.
-6. Completa los datos y guarda la reserva; revisa el Historial y que no se duplique al sincronizar otra vez.
+1. Open **Imports → Settings**.
+2. Connect the Gmail account that receives messages from the booking platforms.
+3. Select **Sync now** to run a synchronisation.
+4. Confirm that complete confirmation emails automatically create reservations.
+5. Confirm that incomplete emails and Booking.com requests appear in the Review queue.
+6. Complete the missing details and save the reservation. Check the History and confirm that running synchronisation again does not create a duplicate.
 
-## 5. Programador externo
+## 5. External scheduler
 
-Vercel Hobby no permite Cron cada cinco minutos. Configura un servicio externo para llamar a `GET /api/integrations/cron` cada cinco minutos con `Authorization: Bearer <CRON_SECRET>`. Usa exclusivamente el alias Preview de la API durante las pruebas.
+Vercel Hobby does not support Cron jobs running every five minutes. Configure an external service to call `GET /api/integrations/cron` every five minutes with the header `Authorization: Bearer <CRON_SECRET>`. During testing, use only the API Preview alias.
 
-## 6. Notificaciones push
+## 6. Push notifications
 
-1. Abre Ajustes → Notificaciones push · San Ignacio 2.
-2. Genera una invitación y abre el enlace desde el móvil.
-3. Concede permiso y comprueba que aparece el dispositivo.
-4. Prueba nueva reserva, modificación y cancelación.
-5. Pulsa cada notificación y confirma que abre la reserva correcta.
+1. Open **Settings → Push Notifications — San Ignacio 2**.
+2. Generate an invitation and open the link on a mobile device.
+3. Grant notification permission and confirm that the device appears in the list.
+4. Test a new reservation, a reservation update and a cancellation.
+5. Select each notification and confirm that it opens the correct reservation.
